@@ -600,7 +600,7 @@
                     </div>
                     <div>
                         <h3 class="font-bold text-[16px] text-[#050505]">Supabase Cloud Database</h3>
-                        <p class="text-[11px] text-emerald-800">Save User IDs, Posts, Comments & ৳10 Records Forever</p>
+                        <p class="text-[11px] text-emerald-800">Save User IDs, Posts, Messages & ৳10 Records Forever</p>
                     </div>
                 </div>
                 <button onclick="closeSupabaseConfigModal()" class="w-8 h-8 rounded-full hover:bg-gray-200 flex items-center justify-center text-gray-600">
@@ -609,7 +609,7 @@
             </div>
             <form onsubmit="saveCustomSupabaseConfig(event)" class="p-4 space-y-3">
                 <p class="text-[12px] text-[#65676b] leading-relaxed">
-                    Connected to your <strong>Supabase</strong> project. Every user's profile, PIN, post ID, comments, and Send Money TrxID are saved in PostgreSQL tables.
+                    Connected to your <strong>Supabase</strong> project. Every user's profile, PIN, post ID, Messenger messages (<code>handbook_messages</code>), and Send Money TrxID are saved in PostgreSQL tables.
                 </p>
                 <div>
                     <label class="block text-[12px] font-semibold text-[#050505] mb-1">Supabase Project URL</label>
@@ -715,6 +715,7 @@
         <div id="messengerDropdown" class="hidden fixed top-14 right-4 sm:right-24 w-80 sm:w-96 bg-white rounded-xl shadow-2xl border border-gray-200 z-50 p-3 modal-animate">
             <div class="flex items-center justify-between px-2 pb-2">
                 <h3 class="text-xl font-bold">Chats</h3>
+                <span class="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">Supabase Sync</span>
             </div>
             <div id="chatMemberDropdownList" class="space-y-1 max-h-80 overflow-y-auto"></div>
         </div>
@@ -994,7 +995,7 @@
                 </div>
                 <div>
                     <p id="chatName" class="font-semibold text-sm leading-tight"></p>
-                    <p class="text-[11px] text-[#65676b]">Handbook Member</p>
+                    <p class="text-[11px] text-emerald-700 font-medium">Messenger · Supabase Sync</p>
                 </div>
             </div>
             <button onclick="closeChat()" class="w-7 h-7 rounded-full hover:bg-[#f0f2f5] flex items-center justify-center text-[#0866ff]">
@@ -1135,14 +1136,19 @@
             }
         }
 
+        function getThreadKey(userA, userB) {
+            return [userA, userB].sort().join('_');
+        }
+
         async function syncFromSupabase() {
             if (!supabaseClient) return;
 
-            const [usersRes, postsRes, storiesRes, txRes] = await Promise.all([
+            const [usersRes, postsRes, storiesRes, txRes, msgsRes] = await Promise.all([
                 supabaseClient.from('handbook_users').select('*'),
                 supabaseClient.from('handbook_posts').select('*').order('created_at', { ascending: false }),
                 supabaseClient.from('handbook_stories').select('*').order('created_at', { ascending: false }),
-                supabaseClient.from('handbook_transactions').select('*')
+                supabaseClient.from('handbook_transactions').select('*'),
+                supabaseClient.from('handbook_messages').select('*').order('created_at', { ascending: true })
             ]);
 
             if (!usersRes.error && Array.isArray(usersRes.data)) {
@@ -1171,6 +1177,23 @@
                 usedTrxIds = txRes.data.map(row => row.trx_id);
                 localStorage.setItem('handbook_used_trx_v1', JSON.stringify(usedTrxIds));
             }
+
+            if (!msgsRes.error && Array.isArray(msgsRes.data)) {
+                const cloudHistory = {};
+                msgsRes.data.forEach(row => {
+                    const key = row.thread_key || getThreadKey(row.sender_id, row.receiver_id);
+                    if (!cloudHistory[key]) cloudHistory[key] = [];
+                    cloudHistory[key].push({
+                        id: row.id,
+                        senderId: row.sender_id,
+                        receiverId: row.receiver_id,
+                        text: row.message_text,
+                        createdAt: Number(row.created_at) || Date.now()
+                    });
+                });
+                chatHistory = cloudHistory;
+                localStorage.setItem('handbook_chat_history_v1', JSON.stringify(chatHistory));
+            }
         }
 
         function subscribeToSupabaseRealtime() {
@@ -1184,6 +1207,7 @@
                     updateFriendBadges();
                     renderFeed(document.getElementById('searchInput')?.value.trim().toLowerCase() || '');
                     renderStories();
+                    if (activeChatUser) renderChatMessages();
                     if (activeTab === 'friends' || document.getElementById('searchInput')?.value.trim()) {
                         renderPeopleAndFriendsPanel(document.getElementById('searchInput')?.value.trim().toLowerCase() || '');
                     }
@@ -1192,7 +1216,6 @@
                 }
             };
 
-            // Use safe polling fallback in restricted sandboxed iframes where WebSockets are blocked
             const isSandboxedFrame = (() => {
                 try {
                     return window.self !== window.top && !window.WebSocket;
@@ -1212,6 +1235,7 @@
                     .on('postgres_changes', { event: '*', schema: 'public', table: 'handbook_users' }, refreshSyncedViews)
                     .on('postgres_changes', { event: '*', schema: 'public', table: 'handbook_posts' }, refreshSyncedViews)
                     .on('postgres_changes', { event: '*', schema: 'public', table: 'handbook_stories' }, refreshSyncedViews)
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'handbook_messages' }, refreshSyncedViews)
                     .subscribe();
             } catch (wsErr) {
                 console.warn('WebSocket realtime unavailable in preview, using HTTPS sync:', wsErr);
@@ -1306,6 +1330,30 @@
                     tx_type: txObj.tx_type,
                     data: txObj
                 });
+            }
+        }
+
+        async function saveMessageToDB(msgObj) {
+            const threadKey = getThreadKey(msgObj.senderId, msgObj.receiverId);
+            chatHistory[threadKey] = chatHistory[threadKey] || [];
+            chatHistory[threadKey].push(msgObj);
+            localStorage.setItem('handbook_chat_history_v1', JSON.stringify(chatHistory));
+
+            if (supabaseClient) {
+                try {
+                    const { error } = await supabaseClient.from('handbook_messages').upsert({
+                        id: msgObj.id,
+                        thread_key: threadKey,
+                        sender_id: msgObj.senderId,
+                        receiver_id: msgObj.receiverId,
+                        message_text: msgObj.text,
+                        created_at: msgObj.createdAt,
+                        data: msgObj
+                    });
+                    if (error) console.warn('Supabase message save warning:', error.message);
+                } catch (err) {
+                    console.warn('Supabase message save fallback to local:', err);
+                }
             }
         }
 
@@ -2399,7 +2447,6 @@
                 return;
             }
 
-            // Friends & Requests Tab View
             const incomingUsers = otherUsers.filter(u => receivedIds.includes(u.id));
             const myFriendUsers = otherUsers.filter(u => friendIds.includes(u.id));
             const suggestedUsers = otherUsers.filter(u => !receivedIds.includes(u.id) && !friendIds.includes(u.id));
@@ -2884,7 +2931,7 @@
             showToast('Post shared!');
         }
 
-        // ==================== CONTACTS & REAL MEMBER CHAT ====================
+        // ==================== CONTACTS & SUPABASE MESSENGER CHAT ====================
         function renderContacts() {
             const contactsEl = document.getElementById('contactsList');
             const chatDropEl = document.getElementById('chatMemberDropdownList');
@@ -2937,25 +2984,35 @@
             }).join('');
 
             if (chatDropEl) {
-                chatDropEl.innerHTML = otherMembers.map(m => `
-                    <button onclick="openChatWith('${m.id}'); closeAllDropdowns();" class="w-full flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-[#e4e6eb] transition text-left">
-                        <div class="relative shrink-0">
-                            <img src="${m.avatar}" class="w-9 h-9 rounded-full object-cover">
-                            <span class="w-2.5 h-2.5 bg-green-500 rounded-full border-2 border-white absolute bottom-0 right-0"></span>
-                        </div>
-                        <span class="font-medium text-[14px] text-[#050505] truncate">${escapeHTML(m.name)}</span>
-                    </button>
-                `).join('');
+                chatDropEl.innerHTML = otherMembers.map(m => {
+                    const threadKey = getThreadKey(currentUser.id, m.id);
+                    const threadMsgs = chatHistory[threadKey] || [];
+                    const lastMsg = threadMsgs[threadMsgs.length - 1];
+                    return `
+                        <button onclick="openChatWith('${m.id}'); closeAllDropdowns();" class="w-full flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-[#e4e6eb] transition text-left">
+                            <div class="relative shrink-0">
+                                <img src="${m.avatar}" class="w-9 h-9 rounded-full object-cover">
+                                <span class="w-2.5 h-2.5 bg-green-500 rounded-full border-2 border-white absolute bottom-0 right-0"></span>
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <span class="font-medium text-[14px] text-[#050505] truncate block">${escapeHTML(m.name)}</span>
+                                <span class="text-[11px] text-[#65676b] truncate block">${lastMsg ? escapeHTML(lastMsg.text) : 'Tap to message on Supabase'}</span>
+                            </div>
+                        </button>
+                    `;
+                }).join('');
             }
         }
 
-        function openChatWith(userId) {
+        async function openChatWith(userId) {
             const target = users.find(u => u.id === userId);
             if (!target) return;
             activeChatUser = target;
             document.getElementById('chatAvatar').src = target.avatar;
             document.getElementById('chatName').textContent = target.name;
             document.getElementById('chatBox').classList.remove('hidden');
+            renderChatMessages();
+            await syncFromSupabase();
             renderChatMessages();
         }
 
@@ -2966,7 +3023,7 @@
 
         function renderChatMessages() {
             if (!activeChatUser || !currentUser) return;
-            const threadKey = [currentUser.id, activeChatUser.id].sort().join('_');
+            const threadKey = getThreadKey(currentUser.id, activeChatUser.id);
             const msgs = chatHistory[threadKey] || [];
             const box = document.getElementById('chatMessages');
 
@@ -2988,23 +3045,25 @@
             box.scrollTop = box.scrollHeight;
         }
 
-        function sendChatMessage(e) {
+        async function sendChatMessage(e) {
             e.preventDefault();
             if (!activeChatUser || !currentUser) return;
             const input = document.getElementById('chatInput');
             const text = input.value.trim();
             if (!text) return;
 
-            const threadKey = [currentUser.id, activeChatUser.id].sort().join('_');
-            chatHistory[threadKey] = chatHistory[threadKey] || [];
-            chatHistory[threadKey].push({
+            const msgObj = {
+                id: 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
                 senderId: currentUser.id,
+                receiverId: activeChatUser.id,
                 text,
                 createdAt: Date.now()
-            });
-            localStorage.setItem('handbook_chat_history_v1', JSON.stringify(chatHistory));
+            };
+
             input.value = '';
+            await saveMessageToDB(msgObj);
             renderChatMessages();
+            renderContacts();
         }
 
         // ==================== UTILITIES ====================
