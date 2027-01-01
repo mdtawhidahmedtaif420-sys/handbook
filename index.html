@@ -1033,6 +1033,7 @@
         let posts = JSON.parse(localStorage.getItem('handbook_real_posts_v1') || '[]');
         let stories = JSON.parse(localStorage.getItem('handbook_real_stories_v1') || '[]');
         let usedTrxIds = JSON.parse(localStorage.getItem('handbook_used_trx_v1') || '[]');
+        let friendships = JSON.parse(localStorage.getItem('handbook_friendships_v1') || '{}');
         let currentUser = JSON.parse(localStorage.getItem('handbook_current_user_v1') || 'null');
         let activeTab = 'home';
         let selectedGateway = 'bKash';
@@ -1134,152 +1135,272 @@
             return [userA, userB].sort().join('_');
         }
 
+        function getPairKey(userA, userB) {
+            return [String(userA), String(userB)].sort().join('__');
+        }
+
+        function mergeUserRecord(existing, incoming) {
+            if (!existing) return { ...incoming, updatedAt: incoming.updatedAt || Date.now() };
+            if (!incoming) return { ...existing, updatedAt: existing.updatedAt || Date.now() };
+
+            const existingTs = Number(existing.updatedAt || 0);
+            const incomingTs = Number(incoming.updatedAt || 0);
+            const primary = incomingTs > existingTs ? incoming : existing;
+            const secondary = incomingTs > existingTs ? existing : incoming;
+
+            // Preserve critical credentials & profile fields so no user info is ever wiped
+            const mergedDevicesMap = new Map();
+            (secondary.devices || []).forEach(d => { if (d && d.id) mergedDevicesMap.set(d.id, d); });
+            (primary.devices || []).forEach(d => { if (d && d.id) mergedDevicesMap.set(d.id, d); });
+
+            return {
+                ...secondary,
+                ...primary,
+                id: existing.id || incoming.id,
+                name: primary.name || secondary.name,
+                gmail: primary.gmail || secondary.gmail,
+                phone: primary.phone || secondary.phone,
+                password: primary.password || secondary.password,
+                pin: primary.pin || secondary.pin,
+                dob: primary.dob || secondary.dob,
+                gender: primary.gender || secondary.gender,
+                avatar: primary.avatar || secondary.avatar,
+                friends: Array.from(new Set([...(existing.friends || []), ...(incoming.friends || [])])),
+                friendRequestsSent: Array.from(new Set([...(existing.friendRequestsSent || []), ...(incoming.friendRequestsSent || [])])),
+                friendRequestsReceived: Array.from(new Set([...(existing.friendRequestsReceived || []), ...(incoming.friendRequestsReceived || [])])),
+                devices: Array.from(mergedDevicesMap.values()),
+                updatedAt: Math.max(existingTs, incomingTs, Date.now())
+            };
+        }
+
+        function applyFriendshipsToUsers() {
+            const userMap = new Map();
+            users.forEach(u => {
+                if (!u || !u.id) return;
+                userMap.set(u.id, {
+                    ...u,
+                    friends: [],
+                    friendRequestsSent: [],
+                    friendRequestsReceived: []
+                });
+            });
+
+            Object.values(friendships || {}).forEach(edge => {
+                if (!edge || !edge.user_a_id || !edge.user_b_id) return;
+                const a = userMap.get(edge.user_a_id);
+                const b = userMap.get(edge.user_b_id);
+                if (!a || !b) return;
+
+                if (edge.status === 'accepted') {
+                    if (!a.friends.includes(b.id)) a.friends.push(b.id);
+                    if (!b.friends.includes(a.id)) b.friends.push(a.id);
+                } else if (edge.status === 'pending') {
+                    const reqId = edge.requester_id;
+                    if (reqId === a.id) {
+                        if (!a.friendRequestsSent.includes(b.id)) a.friendRequestsSent.push(b.id);
+                        if (!b.friendRequestsReceived.includes(a.id)) b.friendRequestsReceived.push(a.id);
+                    } else if (reqId === b.id) {
+                        if (!b.friendRequestsSent.includes(a.id)) b.friendRequestsSent.push(a.id);
+                        if (!a.friendRequestsReceived.includes(b.id)) a.friendRequestsReceived.push(b.id);
+                    }
+                }
+            });
+
+            users = Array.from(userMap.values());
+            localStorage.setItem('handbook_real_users_v1', JSON.stringify(users));
+            if (currentUser) {
+                const refreshed = userMap.get(currentUser.id);
+                if (refreshed) {
+                    currentUser = refreshed;
+                    localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+                }
+            }
+        }
+
         async function syncFromSupabase() {
             if (!supabaseClient) return;
 
-            const [usersRes, postsRes, storiesRes, txRes, msgsRes] = await Promise.all([
-                supabaseClient.from('handbook_users').select('*'),
-                supabaseClient.from('handbook_posts').select('*').order('created_at', { ascending: false }),
-                supabaseClient.from('handbook_stories').select('*').order('created_at', { ascending: false }),
-                supabaseClient.from('handbook_transactions').select('*'),
-                supabaseClient.from('handbook_messages').select('*').order('created_at', { ascending: true })
+            const [usersRes, postsRes, storiesRes, txRes, msgsRes, friendsRes] = await Promise.all([
+                supabaseClient.from('handbook_users').select('*').limit(1000),
+                supabaseClient.from('handbook_posts').select('*').order('created_at', { ascending: false }).limit(500),
+                supabaseClient.from('handbook_stories').select('*').order('created_at', { ascending: false }).limit(200),
+                supabaseClient.from('handbook_transactions').select('*').limit(500),
+                supabaseClient.from('handbook_messages').select('*').order('created_at', { ascending: true }).limit(1000),
+                supabaseClient.from('handbook_friendships').select('*').limit(1000)
             ]);
 
+            if (usersRes.error) {
+                console.warn('Supabase users fetch error:', usersRes.error.message);
+            }
             if (!usersRes.error && Array.isArray(usersRes.data)) {
-                const cloudUsers = usersRes.data.map(row => row.data || row).filter(u => u && u.id);
+                const cloudUsers = usersRes.data
+                    .map(row => {
+                        const rawData = row && typeof row.data === 'object' && row.data !== null ? row.data : {};
+                        const merged = {
+                            ...rawData,
+                            id: row.id || rawData.id,
+                            name: row.name || rawData.name,
+                            gmail: row.gmail || rawData.gmail,
+                            phone: row.phone || rawData.phone,
+                            password: row.password || rawData.password,
+                            pin: row.pin || rawData.pin,
+                            dob: row.dob || rawData.dob,
+                            gender: row.gender || rawData.gender,
+                            avatar: row.avatar || rawData.avatar,
+                            devices: Array.isArray(row.devices) && row.devices.length ? row.devices : (rawData.devices || []),
+                            updatedAt: Math.max(
+                                Number(rawData.updatedAt || 0),
+                                row.updated_at ? new Date(row.updated_at).getTime() : 0
+                            )
+                        };
+                        return merged;
+                    })
+                    .filter(u => u && u.id);
+
+                const cloudIdSet = new Set(cloudUsers.map(u => u.id));
                 const mergedMap = new Map();
                 users.forEach(u => { if (u && u.id) mergedMap.set(u.id, u); });
                 cloudUsers.forEach(u => {
-                    const local = mergedMap.get(u.id);
-                    mergedMap.set(u.id, local && (local.updatedAt || 0) > (u.updatedAt || 0) ? local : u);
+                    const prev = mergedMap.get(u.id);
+                    mergedMap.set(u.id, mergeUserRecord(prev, u));
                 });
                 users = Array.from(mergedMap.values());
                 localStorage.setItem('handbook_real_users_v1', JSON.stringify(users));
-                if (currentUser) {
-                    const updatedMe = users.find(u => u.id === currentUser.id);
-                    if (updatedMe) {
-                        currentUser = updatedMe;
-                        localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
-                    }
+
+                // Re-push any local-only users that were not yet in Supabase so other devices see them
+                const missingInCloud = users.filter(u => u && u.id && !cloudIdSet.has(u.id));
+                if (missingInCloud.length > 0) {
+                    Promise.allSettled(missingInCloud.map(u => saveUserToDB(u))).catch(() => {});
                 }
             }
-
-            if (!postsRes.error && Array.isArray(postsRes.data)) {
-                posts = postsRes.data.map(row => row.data || row);
-                localStorage.setItem('handbook_real_posts_v1', JSON.stringify(posts));
-            }
-
-            if (!storiesRes.error && Array.isArray(storiesRes.data)) {
-                stories = storiesRes.data.map(row => row.data || row);
-                localStorage.setItem('handbook_real_stories_v1', JSON.stringify(stories));
-            }
-
-            if (!txRes.error && Array.isArray(txRes.data)) {
-                usedTrxIds = txRes.data.map(row => row.trx_id);
-                localStorage.setItem('handbook_used_trx_v1', JSON.stringify(usedTrxIds));
-            }
-
-            if (!msgsRes.error && Array.isArray(msgsRes.data)) {
-                const cloudHistory = {};
-                msgsRes.data.forEach(row => {
-                    const key = row.thread_key || getThreadKey(row.sender_id, row.receiver_id);
-                    if (!cloudHistory[key]) cloudHistory[key] = [];
-                    cloudHistory[key].push({
-                        id: row.id,
-                        senderId: row.sender_id,
-                        receiverId: row.receiver_id,
-                        text: row.message_text,
-                        createdAt: Number(row.created_at) || Date.now()
-                    });
-                });
-                chatHistory = cloudHistory;
-                localStorage.setItem('handbook_chat_history_v1', JSON.stringify(chatHistory));
-            }
-        }
-
-        function subscribeToSupabaseRealtime() {
-            if (!supabaseClient) return;
-
-            const refreshSyncedViews = async () => {
-                await syncFromSupabase();
-                if (currentUser) {
-                    renderContacts();
-                    updateUserUI();
-                    updateFriendBadges();
-                    renderFeed(document.getElementById('searchInput')?.value.trim().toLowerCase() || '');
-                    renderStories();
-                    if (activeChatUser) renderChatMessages();
-                    if (activeTab === 'friends' || document.getElementById('searchInput')?.value.trim()) {
-                        renderPeopleAndFriendsPanel(document.getElementById('searchInput')?.value.trim().toLowerCase() || '');
-                    }
-                } else {
-                    renderSavedAccounts();
-                }
-            };
-
-            const isSandboxedFrame = (() => {
-                try {
-                    return window.self !== window.top && !window.WebSocket;
-                } catch (e) {
-                    return true;
-                }
-            })();
-
-            if (window._sbPollTimer) clearInterval(window._sbPollTimer);
-            window._sbPollTimer = setInterval(refreshSyncedViews, 8000);
-
-            if (isSandboxedFrame) return;
-
-            try {
-                supabaseClient
-                    .channel('handbook-live-channel')
-                    .on('postgres_changes', { event: '*', schema: 'public', table: 'handbook_users' }, refreshSyncedViews)
-                    .on('postgres_changes', { event: '*', schema: 'public', table: 'handbook_posts' }, refreshSyncedViews)
-                    .on('postgres_changes', { event: '*', schema: 'public', table: 'handbook_stories' }, refreshSyncedViews)
-                    .on('postgres_changes', { event: '*', schema: 'public', table: 'handbook_messages' }, refreshSyncedViews)
-                    .subscribe();
-            } catch (wsErr) {
-                console.warn('WebSocket realtime unavailable in preview, using HTTPS sync:', wsErr);
-            }
+            return safeUser;
         }
 
         async function saveUserToDB(userObj) {
-            userObj.updatedAt = Date.now();
-            const idx = users.findIndex(u => u.id === userObj.id);
-            if (idx >= 0) users[idx] = userObj;
-            else users.push(userObj);
+            const safeUser = mergeUserRecord(
+                users.find(u => u && u.id === userObj.id) || null,
+                { ...userObj, updatedAt: Date.now() }
+            );
+
+            const idx = users.findIndex(u => u && u.id === safeUser.id);
+            if (idx >= 0) users[idx] = safeUser;
+            else users.push(safeUser);
             localStorage.setItem('handbook_real_users_v1', JSON.stringify(users));
+
+            if (currentUser && currentUser.id === safeUser.id) {
+                currentUser = safeUser;
+                localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+            }
 
             if (supabaseClient) {
                 try {
                     const payload = {
-                        id: userObj.id,
-                        name: userObj.name,
-                        gmail: userObj.gmail,
-                        phone: userObj.phone,
-                        password: userObj.password,
-                        pin: userObj.pin,
-                        dob: userObj.dob,
-                        gender: userObj.gender,
-                        avatar: userObj.avatar,
-                        devices: userObj.devices || [],
-                        data: userObj,
+                        id: safeUser.id,
+                        name: safeUser.name,
+                        gmail: safeUser.gmail,
+                        phone: safeUser.phone,
+                        password: safeUser.password,
+                        pin: safeUser.pin,
+                        dob: safeUser.dob,
+                        gender: safeUser.gender,
+                        avatar: safeUser.avatar,
+                        devices: safeUser.devices || [],
+                        data: safeUser,
                         updated_at: new Date().toISOString()
                     };
-                    let { error } = await supabaseClient.from('handbook_users').upsert(payload);
+
+                    let { error } = await supabaseClient.from('handbook_users').upsert(payload, { onConflict: 'id' });
                     if (error) {
                         const fallbackRes = await supabaseClient.from('handbook_users').upsert({
-                            id: userObj.id,
-                            data: userObj
-                        });
+                            id: safeUser.id,
+                            data: safeUser
+                        }, { onConflict: 'id' });
                         error = fallbackRes.error;
                     }
                     if (error) {
                         console.warn('Supabase user save warning:', error.message);
-                        showToast('Saved locally; check Supabase handbook_users table.');
+                        showToast('Supabase save blocked: ' + error.message);
                     }
                 } catch (err) {
-                    console.warn('Supabase user save fallback to local:', err);
+                    console.warn('Supabase user save fallback:', err);
+                }
+            }
+            return safeUser;
+        }
+
+        function subscribeToSupabaseRealtime() {
+            if (!supabaseClient || typeof supabaseClient.channel !== 'function') return;
+            try {
+                if (window._handbookRealtimeChannel) {
+                    supabaseClient.removeChannel(window._handbookRealtimeChannel);
+                }
+                window._handbookRealtimeChannel = supabaseClient
+                    .channel('handbook_live_sync')
+                    .on('postgres_changes', { event: '*', schema: 'public' }, async () => {
+                        await syncFromSupabase();
+                        if (currentUser) {
+                            updateFriendBadges();
+                            renderContacts();
+                            renderStories();
+                            renderFeed(document.getElementById('searchInput')?.value.trim().toLowerCase() || '');
+                            if (activeChatUser) renderChatMessages();
+                        }
+                    })
+                    .subscribe();
+            } catch (err) {
+                console.warn('Realtime subscription skipped:', err);
+            }
+        }
+
+        async function saveFriendshipEdge(userAId, userBId, status, requesterId) {
+            const [sortedA, sortedB] = [String(userAId), String(userBId)].sort();
+            const pairKey = getPairKey(sortedA, sortedB);
+            const nowIso = new Date().toISOString();
+            const edge = {
+                pair_key: pairKey,
+                user_a_id: sortedA,
+                user_b_id: sortedB,
+                status,
+                requester_id: requesterId,
+                updated_at: nowIso
+            };
+
+            friendships[pairKey] = edge;
+            localStorage.setItem('handbook_friendships_v1', JSON.stringify(friendships));
+            applyFriendshipsToUsers();
+
+            if (supabaseClient) {
+                try {
+                    const { error } = await supabaseClient.from('handbook_friendships').upsert({
+                        pair_key: pairKey,
+                        user_a_id: sortedA,
+                        user_b_id: sortedB,
+                        status,
+                        requester_id: requesterId,
+                        data: edge,
+                        updated_at: nowIso
+                    }, { onConflict: 'pair_key' });
+                    if (error) {
+                        console.warn('Supabase friendship save warning:', error.message);
+                    }
+                } catch (err) {
+                    console.warn('Friendship sync fallback:', err);
+                }
+            }
+        }
+
+        async function deleteFriendshipEdge(userAId, userBId) {
+            const [sortedA, sortedB] = [String(userAId), String(userBId)].sort();
+            const pairKey = getPairKey(sortedA, sortedB);
+            delete friendships[pairKey];
+            localStorage.setItem('handbook_friendships_v1', JSON.stringify(friendships));
+            applyFriendshipsToUsers();
+
+            if (supabaseClient) {
+                try {
+                    await supabaseClient.from('handbook_friendships').delete().eq('pair_key', pairKey);
+                } catch (err) {
+                    console.warn('Friendship delete fallback:', err);
                 }
             }
         }
@@ -2276,23 +2397,13 @@
             const target = users.find(u => u.id === targetUserId);
             if (!me || !target) return;
 
-            me.friends = me.friends || [];
-            me.friendRequestsSent = me.friendRequestsSent || [];
-            me.friendRequestsReceived = me.friendRequestsReceived || [];
-            target.friends = target.friends || [];
-            target.friendRequestsSent = target.friendRequestsSent || [];
-            target.friendRequestsReceived = target.friendRequestsReceived || [];
-
-            if (me.friends.includes(target.id)) return showToast('You are already friends!');
-            if (me.friendRequestsReceived.includes(target.id)) {
+            if ((me.friends || []).includes(target.id)) return showToast('You are already friends!');
+            if ((me.friendRequestsReceived || []).includes(target.id)) {
                 return acceptFriendRequest(target.id);
             }
-            if (!me.friendRequestsSent.includes(target.id)) me.friendRequestsSent.push(target.id);
-            if (!target.friendRequestsReceived.includes(me.id)) target.friendRequestsReceived.push(me.id);
 
+            await saveFriendshipEdge(me.id, target.id, 'pending', me.id);
             await Promise.all([saveUserToDB(me), saveUserToDB(target)]);
-            currentUser = me;
-            localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
             refreshFriendshipViews();
             showToast(`Friend request sent to ${target.name}!`);
         }
@@ -2304,12 +2415,7 @@
             const target = users.find(u => u.id === targetUserId);
             if (!me || !target) return;
 
-            me.friendRequestsSent = (me.friendRequestsSent || []).filter(id => id !== target.id);
-            target.friendRequestsReceived = (target.friendRequestsReceived || []).filter(id => id !== me.id);
-
-            await Promise.all([saveUserToDB(me), saveUserToDB(target)]);
-            currentUser = me;
-            localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+            await deleteFriendshipEdge(me.id, target.id);
             refreshFriendshipViews();
             showToast('Friend request cancelled');
         }
@@ -2321,21 +2427,10 @@
             const sender = users.find(u => u.id === senderUserId);
             if (!me || !sender) return;
 
-            me.friendRequestsReceived = (me.friendRequestsReceived || []).filter(id => id !== sender.id);
-            me.friendRequestsSent = (me.friendRequestsSent || []).filter(id => id !== sender.id);
-            sender.friendRequestsSent = (sender.friendRequestsSent || []).filter(id => id !== me.id);
-            sender.friendRequestsReceived = (sender.friendRequestsReceived || []).filter(id => id !== me.id);
-
-            me.friends = me.friends || [];
-            sender.friends = sender.friends || [];
-            if (!me.friends.includes(sender.id)) me.friends.push(sender.id);
-            if (!sender.friends.includes(me.id)) sender.friends.push(me.id);
-
+            await saveFriendshipEdge(me.id, sender.id, 'accepted', sender.id);
             await Promise.all([saveUserToDB(me), saveUserToDB(sender)]);
-            currentUser = me;
-            localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
             refreshFriendshipViews();
-            showToast(`You and ${sender.name} are now friends!`);
+            showToast(`You and ${sender.name} are now permanent friends!`);
         }
 
         async function declineFriendRequest(senderUserId) {
@@ -2345,12 +2440,7 @@
             const sender = users.find(u => u.id === senderUserId);
             if (!me || !sender) return;
 
-            me.friendRequestsReceived = (me.friendRequestsReceived || []).filter(id => id !== sender.id);
-            sender.friendRequestsSent = (sender.friendRequestsSent || []).filter(id => id !== me.id);
-
-            await Promise.all([saveUserToDB(me), saveUserToDB(sender)]);
-            currentUser = me;
-            localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+            await deleteFriendshipEdge(me.id, sender.id);
             refreshFriendshipViews();
             showToast('Friend request removed');
         }
@@ -2362,12 +2452,7 @@
             const friend = users.find(u => u.id === friendUserId);
             if (!me || !friend) return;
 
-            me.friends = (me.friends || []).filter(id => id !== friend.id);
-            friend.friends = (friend.friends || []).filter(id => id !== me.id);
-
-            await Promise.all([saveUserToDB(me), saveUserToDB(friend)]);
-            currentUser = me;
-            localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+            await deleteFriendshipEdge(me.id, friend.id);
             refreshFriendshipViews();
             showToast(`Removed ${friend.name} from friends`);
         }
