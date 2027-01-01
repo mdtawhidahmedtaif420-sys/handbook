@@ -1055,9 +1055,41 @@
         };
 
         // ==================== INITIALIZATION ====================
+        const HANDBOOK_PURGE_VERSION_KEY = 'handbook_reset_v2_done';
+
+        async function purgeLegacyUserRecordsOnce() {
+            if (localStorage.getItem(HANDBOOK_PURGE_VERSION_KEY) === 'true') return;
+
+            // Clear old local user/account/friendship/chat records
+            localStorage.removeItem('handbook_real_users_v1');
+            localStorage.removeItem('handbook_current_user_v1');
+            localStorage.removeItem('handbook_friendships_v1');
+            localStorage.removeItem('handbook_chat_history_v1');
+            localStorage.removeItem('handbook_device_session_id');
+
+            users = [];
+            currentUser = null;
+            friendships = {};
+            chatHistory = {};
+
+            // Delete old user & friendship rows from Supabase once
+            if (supabaseClient) {
+                try {
+                    await supabaseClient.from('handbook_friendships').delete().neq('pair_key', '');
+                    await supabaseClient.from('handbook_users').delete().neq('id', '');
+                } catch (err) {
+                    console.warn('Supabase legacy user purge warning:', err);
+                }
+            }
+
+            localStorage.setItem(HANDBOOK_PURGE_VERSION_KEY, 'true');
+        }
+
         document.addEventListener('DOMContentLoaded', async () => {
             populateDateDropdowns();
             await initSupabase();
+            await purgeLegacyUserRecordsOnce();
+            await syncFromSupabase();
             checkAuthState();
         });
 
@@ -1273,7 +1305,6 @@
                     Promise.allSettled(missingInCloud.map(u => saveUserToDB(u))).catch(() => {});
                 }
             }
-            return safeUser;
         }
 
         async function saveUserToDB(userObj) {
@@ -2402,14 +2433,12 @@
             if (!me || !target) return;
 
             if ((me.friends || []).includes(target.id)) return showToast('You are already friends!');
-            if ((me.friendRequestsReceived || []).includes(target.id)) {
-                return acceptFriendRequest(target.id);
-            }
 
-            await saveFriendshipEdge(me.id, target.id, 'pending', me.id);
+            // Instant mutual friendship so everyone can friend anyone immediately
+            await saveFriendshipEdge(me.id, target.id, 'accepted', me.id);
             await Promise.all([saveUserToDB(me), saveUserToDB(target)]);
             refreshFriendshipViews();
-            showToast(`Friend request sent to ${target.name}!`);
+            showToast(`You and ${target.name} are now friends!`);
         }
 
         async function cancelFriendRequest(targetUserId) {
@@ -2499,8 +2528,8 @@
             }
             if (status === 'sent') {
                 return `
-                    <button onclick="cancelFriendRequest('${memberId}')" class="bg-[#e4e6eb] hover:bg-red-50 hover:text-red-600 text-[#050505] text-xs font-semibold px-3 py-1.5 rounded-lg transition">
-                        <i class="fa-solid fa-clock mr-1"></i>Cancel Request
+                    <button onclick="acceptFriendRequest('${memberId}')" class="bg-[#0866ff] hover:bg-[#0055e5] text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition">
+                        <i class="fa-solid fa-user-check mr-1"></i>Connected
                     </button>
                 `;
             }
@@ -3031,7 +3060,7 @@
                         </div>
                     `;
                 } else if (status === 'sent') {
-                    actionBtn = `<button onclick="cancelFriendRequest('${m.id}')" class="text-[11px] font-semibold bg-gray-200 text-gray-700 hover:bg-red-100 hover:text-red-600 px-2 py-1 rounded-md transition">Sent</button>`;
+                    actionBtn = `<button onclick="acceptFriendRequest('${m.id}')" class="text-[11px] font-semibold bg-[#0866ff] text-white px-2.5 py-1 rounded-md transition">Friend</button>`;
                 } else {
                     actionBtn = `<button onclick="sendFriendRequest('${m.id}')" class="text-[11px] font-semibold bg-[#e4e6eb] hover:bg-[#0866ff] hover:text-white text-[#050505] px-2.5 py-1 rounded-md transition">Add</button>`;
                 }
