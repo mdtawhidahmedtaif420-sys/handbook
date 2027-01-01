@@ -2366,6 +2366,10 @@
             renderFeed(q);
         }
 
+        function getAllDiscoverableUsers(includeSelf = false) {
+            return (users || []).filter(u => u && u.id && (includeSelf || !currentUser || u.id !== currentUser.id));
+        }
+
         // ==================== FRIEND REQUEST SEND / ACCEPT / CANCEL / UNFRIEND ====================
         function getFriendshipStatus(targetUserId) {
             if (!currentUser) return 'none';
@@ -2511,7 +2515,7 @@
             const panel = document.getElementById('peopleAndFriendsSection');
             if (!panel || !currentUser) return;
 
-            const otherUsers = users.filter(u => u && u.id && u.id !== currentUser.id);
+            const otherUsers = getAllDiscoverableUsers(false);
             const receivedIds = currentUser.friendRequestsReceived || [];
             const friendIds = currentUser.friends || [];
 
@@ -2522,24 +2526,25 @@
                     const gmailMatch = (u.gmail || '').toLowerCase().includes(searchQuery);
                     const phoneRawMatch = (u.phone || '').toLowerCase().includes(searchQuery);
                     const phoneNormMatch = qDigits.length >= 3 && normalizeBDPhone(u.phone || '').includes(qDigits);
-                    return nameMatch || gmailMatch || phoneRawMatch || phoneNormMatch;
+                    const idMatch = (u.id || '').toLowerCase().includes(searchQuery);
+                    return nameMatch || gmailMatch || phoneRawMatch || phoneNormMatch || idMatch;
                 });
 
                 panel.innerHTML = `
                     <div class="bg-white rounded-xl shadow-sm border border-gray-200/70 p-4">
                         <div class="flex items-center justify-between mb-3">
-                            <h3 class="font-bold text-[16px] text-[#050505]">People matching "${escapeHTML(searchQuery)}"</h3>
+                            <h3 class="font-bold text-[16px] text-[#050505]">All Users matching "${escapeHTML(searchQuery)}"</h3>
                             <span class="text-xs font-semibold text-[#65676b]">${matchedPeople.length} found</span>
                         </div>
                         ${matchedPeople.length === 0
-                            ? '<p class="text-sm text-[#65676b] py-3 text-center">No registered members found with that name, Gmail, or phone number.</p>'
+                            ? '<p class="text-sm text-[#65676b] py-3 text-center">No registered members found with that name, Gmail, phone number, or ID.</p>'
                             : `<div class="space-y-2.5">${matchedPeople.map(u => `
                                 <div class="flex items-center justify-between gap-2 p-2 rounded-lg border border-gray-100 hover:bg-gray-50">
                                     <div class="flex items-center gap-2.5 min-w-0">
                                         <img src="${u.avatar}" class="w-10 h-10 rounded-full object-cover shrink-0">
                                         <div class="min-w-0">
                                             <p class="font-semibold text-sm text-[#050505] truncate">${escapeHTML(u.name)}</p>
-                                            <p class="text-xs text-[#65676b] truncate">${escapeHTML(u.gmail || u.phone || '')}</p>
+                                            <p class="text-xs text-[#65676b] truncate">${escapeHTML(u.gmail || u.phone || u.id || '')}</p>
                                         </div>
                                     </div>
                                     <div class="shrink-0">${renderFriendActionButtons(u.id)}</div>
@@ -2553,7 +2558,7 @@
 
             const incomingUsers = otherUsers.filter(u => receivedIds.includes(u.id));
             const friendUsers = otherUsers.filter(u => friendIds.includes(u.id));
-            const suggestions = otherUsers.filter(u => !friendIds.includes(u.id) && !receivedIds.includes(u.id));
+            const directoryUsers = otherUsers;
 
             panel.innerHTML = `
                 <div class="space-y-4">
@@ -2588,14 +2593,17 @@
                         }
                     </div>
                     <div class="bg-white rounded-xl shadow-sm border border-gray-200/70 p-4">
-                        <h3 class="font-bold text-[16px] text-[#050505] mb-3">People You May Know (${suggestions.length})</h3>
-                        ${suggestions.length === 0
-                            ? '<p class="text-sm text-[#65676b]">No new suggestions right now.</p>'
-                            : `<div class="space-y-2.5">${suggestions.map(u => `
+                        <h3 class="font-bold text-[16px] text-[#050505] mb-3">All Registered Users (${directoryUsers.length})</h3>
+                        ${directoryUsers.length === 0
+                            ? '<p class="text-sm text-[#65676b]">No other users registered yet.</p>'
+                            : `<div class="space-y-2.5">${directoryUsers.map(u => `
                                 <div class="flex items-center justify-between gap-2 p-2 rounded-lg border border-gray-100">
                                     <div class="flex items-center gap-2.5 min-w-0">
                                         <img src="${u.avatar}" class="w-10 h-10 rounded-full object-cover shrink-0">
-                                        <p class="font-semibold text-sm text-[#050505] truncate">${escapeHTML(u.name)}</p>
+                                        <div class="min-w-0">
+                                            <p class="font-semibold text-sm text-[#050505] truncate">${escapeHTML(u.name)}</p>
+                                            <p class="text-xs text-[#65676b] truncate">${escapeHTML(u.gmail || u.phone || u.id || '')}</p>
+                                        </div>
                                     </div>
                                     <div class="shrink-0">${renderFriendActionButtons(u.id)}</div>
                                 </div>
@@ -2767,8 +2775,6 @@
             }
 
             let filtered = posts.filter(p => {
-                if (p.privacy === 'Only me' && p.authorId !== currentUser.id) return false;
-                if (p.privacy === 'Friends' && p.authorId !== currentUser.id && !(currentUser.friends || []).includes(p.authorId)) return false;
                 if (searchQuery) {
                     const hay = `${p.authorName || ''} ${p.text || ''} ${p.feeling || ''}`.toLowerCase();
                     return hay.includes(searchQuery);
@@ -3002,7 +3008,7 @@
             const countLabel = document.getElementById('memberCountLabel');
             if (!contactsEl || !currentUser) return;
 
-            const otherMembers = users.filter(u => u.id !== currentUser.id);
+            const otherMembers = getAllDiscoverableUsers(false);
             if (countLabel) countLabel.textContent = otherMembers.length;
 
             if (otherMembers.length === 0) {
@@ -3069,7 +3075,7 @@
         }
 
         async function openChatWith(userId) {
-            const target = users.find(u => u.id === userId);
+            const target = getAllDiscoverableUsers(true).find(u => u.id === userId);
             if (!target) return;
             activeChatUser = target;
             document.getElementById('chatAvatar').src = target.avatar;
