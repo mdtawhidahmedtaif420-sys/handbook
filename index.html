@@ -1,0 +1,3008 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Handbook - Connect with friends and the world around you</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+        * {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            box-sizing: border-box;
+        }
+
+        body {
+            background-color: #f0f2f5;
+            color: #050505;
+            overflow-x: hidden;
+            margin: 0;
+        }
+
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        .custom-scroll::-webkit-scrollbar {
+            width: 8px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: transparent;
+            border-radius: 9999px;
+        }
+        .custom-scroll:hover::-webkit-scrollbar-thumb {
+            background: #bcc0c4;
+        }
+
+        .nav-tab {
+            position: relative;
+        }
+        .nav-tab.active {
+            color: #0866ff;
+        }
+        .nav-tab.active::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 4px;
+            right: 4px;
+            height: 3px;
+            background-color: #0866ff;
+            border-radius: 2px 2px 0 0;
+        }
+
+        /* Realistic Reaction Dock */
+        .reaction-dock {
+            opacity: 0;
+            visibility: hidden;
+            transform: translateY(12px) scale(0.88);
+            transform-origin: bottom left;
+            transition: opacity 0.18s cubic-bezier(0.175, 0.885, 0.32, 1.275),
+                        transform 0.22s cubic-bezier(0.175, 0.885, 0.32, 1.275),
+                        visibility 0.18s;
+            pointer-events: none;
+        }
+        .reaction-dock.open {
+            opacity: 1;
+            visibility: visible;
+            transform: translateY(0) scale(1);
+            pointer-events: auto;
+        }
+
+        .reaction-item {
+            position: relative;
+            transition: transform 0.18s cubic-bezier(0.175, 0.885, 0.32, 1.45);
+            transform-origin: bottom center;
+        }
+        .reaction-item:hover,
+        .reaction-item.touch-active {
+            transform: scale(1.42) translateY(-9px);
+            z-index: 20;
+        }
+        .reaction-item .reaction-tooltip {
+            opacity: 0;
+            transform: translateY(4px) scale(0.85);
+            transition: opacity 0.14s ease, transform 0.14s ease;
+            pointer-events: none;
+        }
+        .reaction-item:hover .reaction-tooltip,
+        .reaction-item.touch-active .reaction-tooltip {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+        }
+
+        @keyframes floatParticleUp {
+            0% {
+                opacity: 1;
+                transform: translate(0, 0) scale(0.6);
+            }
+            60% {
+                opacity: 0.95;
+            }
+            100% {
+                opacity: 0;
+                transform: translate(var(--tx), var(--ty)) scale(1.35);
+            }
+        }
+        .floating-reaction-particle {
+            position: fixed;
+            pointer-events: none;
+            z-index: 9999;
+            font-size: 20px;
+            animation: floatParticleUp 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes modalPop {
+            from { opacity: 0; transform: scale(0.95); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        .modal-animate {
+            animation: modalPop 0.18s ease-out;
+        }
+
+        @keyframes shakeError {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-6px); }
+            40%, 80% { transform: translateX(6px); }
+        }
+        .animate-shake {
+            animation: shakeError 0.35s ease-in-out;
+        }
+    </style>
+</head>
+<body class="antialiased selection:bg-blue-100 selection:text-blue-800">
+
+    <!-- ==================== AUTHENTICATION SCREEN (LOGIN & SIGN UP) ==================== -->
+    <div id="authScreen" class="hidden min-h-screen bg-[#f0f2f5] flex flex-col justify-between">
+        <div class="max-w-[980px] w-full mx-auto px-4 pt-10 pb-8 lg:pt-20 flex flex-col lg:flex-row items-center lg:items-start justify-between gap-10">
+            <!-- Left Branding & Saved Accounts -->
+            <div class="w-full lg:w-[540px] text-center lg:text-left lg:pt-6">
+                <div class="inline-flex items-center gap-3 mb-3">
+                    <div class="w-12 h-12 rounded-full bg-[#0866ff] flex items-center justify-center text-white font-extrabold text-3xl shadow-md">H</div>
+                    <h1 class="text-[44px] sm:text-[52px] font-extrabold text-[#0866ff] tracking-tight leading-none">handbook</h1>
+                </div>
+                <p class="text-[20px] sm:text-[24px] text-[#1c1e21] leading-snug font-normal max-w-[480px] mx-auto lg:mx-0">
+                    Connect with friends and the world around you on Handbook.
+                </p>
+
+                <!-- Quick Saved Accounts (Real Registered Users Only) -->
+                <div id="savedAccountsWrapper" class="hidden mt-8">
+                    <h3 class="text-[17px] font-semibold text-[#1c1e21] mb-1">Registered Accounts</h3>
+                    <p class="text-[13px] text-[#65676b] mb-3">Click your picture to sign in with Password & 6-Digit PIN.</p>
+                    <div id="savedAccountsGrid" class="flex flex-wrap justify-center lg:justify-start gap-3"></div>
+                </div>
+            </div>
+
+            <!-- Right Login Card -->
+            <div class="w-full max-w-[396px]">
+                <div class="bg-white rounded-xl shadow-[0_2px_4px_rgba(0,0,0,0.1),0_8px_16px_rgba(0,0,0,0.1)] p-4 sm:p-5">
+                    <form id="loginForm" novalidate onsubmit="handleLoginSubmit(event)" class="space-y-3">
+                        <div id="loginErrorBox" class="hidden bg-red-50 border-l-4 border-red-600 text-red-700 px-3.5 py-2.5 rounded-lg text-[13px] font-semibold flex items-start gap-2 shadow-xs">
+                            <i class="fa-solid fa-circle-exclamation mt-0.5 text-red-600 shrink-0"></i>
+                            <span id="loginErrorText"></span>
+                        </div>
+                        <div>
+                            <input id="loginIdentifier" type="text" oninput="clearLoginFieldError()" placeholder="Real Gmail address or BD mobile number" class="w-full px-4 py-3 text-[15px] border border-[#dddfe2] rounded-lg focus:outline-none focus:border-[#0866ff] focus:ring-1 focus:ring-[#0866ff]">
+                        </div>
+                        <div class="relative">
+                            <input id="loginPassword" type="password" oninput="clearLoginFieldError()" placeholder="Password" class="w-full px-4 py-3 pr-11 text-[15px] border border-[#dddfe2] rounded-lg focus:outline-none focus:border-[#0866ff] focus:ring-1 focus:ring-[#0866ff]">
+                            <button type="button" onclick="toggleInputVisibility('loginPassword', this)" class="absolute right-3 top-1/2 -translate-y-1/2 text-[#65676b] hover:text-[#050505] p-1">
+                                <i class="fa-regular fa-eye"></i>
+                            </button>
+                        </div>
+                        <div class="relative">
+                            <input id="loginPin" type="password" inputmode="numeric" maxlength="6" oninput="clearLoginFieldError()" placeholder="6-Digit Security PIN" class="w-full px-4 py-3 pr-11 text-[15px] tracking-[0.25em] font-bold border border-[#dddfe2] rounded-lg focus:outline-none focus:border-[#0866ff] focus:ring-1 focus:ring-[#0866ff]">
+                            <button type="button" onclick="toggleInputVisibility('loginPin', this)" class="absolute right-3 top-1/2 -translate-y-1/2 text-[#65676b] hover:text-[#050505] p-1">
+                                <i class="fa-solid fa-shield-halved text-blue-600"></i>
+                            </button>
+                        </div>
+                        <button type="submit" id="loginSubmitBtn" class="w-full bg-[#0866ff] hover:bg-[#0055e5] text-white font-bold text-[18px] py-2.5 rounded-lg transition shadow-sm">
+                            Log In
+                        </button>
+                        <div class="flex items-center justify-between pt-1 text-[13px]">
+                            <button type="button" onclick="openForgotPasswordModal()" class="text-[#0866ff] hover:underline font-medium">
+                                Forgot Password?
+                            </button>
+                            <button type="button" onclick="openForgotPinModal()" class="text-pink-600 hover:underline font-semibold">
+                                Forgot 6-Digit PIN?
+                            </button>
+                        </div>
+                        <div class="border-t border-[#dadde1] my-3 pt-4 text-center">
+                            <button type="button" onclick="openSignupModal()" class="bg-[#42b72a] hover:bg-[#36a420] text-white font-bold text-[16px] px-5 py-2.5 rounded-lg transition shadow-sm">
+                                Create New Account
+                            </button>
+                        </div>
+                    </form>
+                </div>
+                <!-- Meta-style "from TaT" Branding with T-Monogram Logo -->
+                <div class="mt-6 flex flex-col items-center justify-center select-none">
+                    <span class="text-[11px] font-medium text-[#65676b] tracking-wide">from</span>
+                    <div class="flex items-center gap-2 mt-1">
+                        <svg class="w-6 h-6 drop-shadow-xs" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <defs>
+                                <linearGradient id="tatTGrad" x1="4" y1="4" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+                                    <stop offset="0%" stop-color="#0055e5"/>
+                                    <stop offset="55%" stop-color="#0866ff"/>
+                                    <stop offset="100%" stop-color="#00b2ff"/>
+                                </linearGradient>
+                            </defs>
+                            <rect x="2" y="2" width="36" height="36" rx="10" stroke="url(#tatTGrad)" stroke-width="2.6" fill="#0866ff" fill-opacity="0.06"/>
+                            <path d="M10.5 12.5H29.5" stroke="url(#tatTGrad)" stroke-width="4.4" stroke-linecap="round"/>
+                            <path d="M20 12.5V29" stroke="url(#tatTGrad)" stroke-width="4.4" stroke-linecap="round"/>
+                            <circle cx="20" cy="29" r="1.5" fill="#00b2ff"/>
+                        </svg>
+                        <span class="text-[20px] font-extrabold tracking-tight bg-gradient-to-r from-[#0055e5] via-[#0866ff] to-[#00a2ff] bg-clip-text text-transparent">TaT</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== SIGN UP MODAL ==================== -->
+    <div id="signupModal" class="hidden fixed inset-0 z-50 bg-white/80 backdrop-blur-[2px] flex items-center justify-center p-3 overflow-y-auto">
+        <div class="bg-white w-full max-w-[450px] rounded-xl shadow-[0_2px_4px_rgba(0,0,0,0.1),0_8px_16px_rgba(0,0,0,0.15)] border border-gray-200 overflow-hidden modal-animate my-4">
+            <div class="px-4 py-3 border-b border-[#dadde1] flex items-start justify-between">
+                <div>
+                    <h2 class="text-[26px] font-bold text-[#1c1e21] leading-tight">Sign Up</h2>
+                    <p class="text-[13px] text-[#606770]">Create your real Handbook account with Strong Password & 6-Digit PIN.</p>
+                </div>
+                <button type="button" onclick="closeSignupModal()" class="w-8 h-8 rounded-full hover:bg-gray-100 flex items-center justify-center text-gray-500 text-xl">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <form id="signupForm" novalidate onsubmit="handleDirectSignup(event)" class="p-4 space-y-2.5">
+                <div id="signupErrorBox" class="hidden bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-[12px] font-medium"></div>
+
+                <div class="grid grid-cols-2 gap-2.5">
+                    <input id="signupFirstName" type="text" required placeholder="First name" class="w-full px-3 py-2 text-[14px] bg-[#f5f6f7] border border-[#ccd0d5] rounded-md focus:bg-white focus:outline-none focus:border-[#0866ff]">
+                    <input id="signupSurname" type="text" required placeholder="Surname" class="w-full px-3 py-2 text-[14px] bg-[#f5f6f7] border border-[#ccd0d5] rounded-md focus:bg-white focus:outline-none focus:border-[#0866ff]">
+                </div>
+
+                <div>
+                    <input id="signupGmail" type="email" required placeholder="Real Gmail address (e.g. rahim.khan88@gmail.com)" class="w-full px-3 py-2 text-[14px] bg-[#f5f6f7] border border-[#ccd0d5] rounded-md focus:bg-white focus:outline-none focus:border-[#0866ff]">
+                </div>
+
+                <div>
+                    <input id="signupPhone" type="tel" required placeholder="Real BD Mobile Number (e.g. 017XXXXXXXX)" class="w-full px-3 py-2 text-[14px] bg-[#f5f6f7] border border-[#ccd0d5] rounded-md focus:bg-white focus:outline-none focus:border-[#0866ff]">
+                    <p class="text-[11px] text-[#65676b] mt-1">Must be a valid Bangladeshi mobile number (013–019). Needed for Send Money PIN recovery.</p>
+                </div>
+
+                <!-- Strong Password Section -->
+                <div>
+                    <div class="relative">
+                        <input id="signupPassword" type="password" required minlength="8" oninput="updatePasswordStrengthUI(this.value, 'signupPwdMeter')" placeholder="Strong password (8+ chars: A-Z, a-z, 0-9, @#$!)" class="w-full px-3 py-2 pr-10 text-[14px] bg-[#f5f6f7] border border-[#ccd0d5] rounded-md focus:bg-white focus:outline-none focus:border-[#0866ff]">
+                        <button type="button" onclick="toggleInputVisibility('signupPassword', this)" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#65676b] hover:text-[#050505] p-1">
+                            <i class="fa-regular fa-eye text-xs"></i>
+                        </button>
+                    </div>
+                    <div id="signupPwdMeter" class="mt-1.5">
+                        <div class="flex gap-1 h-1.5 mb-1">
+                            <div class="pwd-bar flex-1 rounded-full bg-gray-200 transition-colors"></div>
+                            <div class="pwd-bar flex-1 rounded-full bg-gray-200 transition-colors"></div>
+                            <div class="pwd-bar flex-1 rounded-full bg-gray-200 transition-colors"></div>
+                            <div class="pwd-bar flex-1 rounded-full bg-gray-200 transition-colors"></div>
+                        </div>
+                        <p class="pwd-label text-[11px] text-[#65676b]">Use 8+ chars with uppercase, lowercase, number & symbol (@#$!%*?&).</p>
+                    </div>
+                </div>
+
+                <!-- 6-Digit Security PIN Box -->
+                <div class="bg-blue-50/80 border border-blue-200 rounded-lg p-2.5 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[12px] font-bold text-blue-900"><i class="fa-solid fa-shield-halved mr-1 text-blue-600"></i>Set 6-Digit Security PIN</span>
+                        <span class="text-[10px] font-semibold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">Required</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <input id="signupPin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="6-Digit PIN" class="w-full px-3 py-2 text-[14px] text-center tracking-[0.25em] font-bold bg-white border border-blue-300 rounded-md focus:outline-none focus:border-[#0866ff]">
+                        <input id="signupPinConfirm" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="Confirm PIN" class="w-full px-3 py-2 text-[14px] text-center tracking-[0.25em] font-bold bg-white border border-blue-300 rounded-md focus:outline-none focus:border-[#0866ff]">
+                    </div>
+                    <p class="text-[11px] text-blue-800 leading-tight">
+                        Needed for <strong>Log In</strong>, <strong>Log Out</strong>, and <strong>Kicking Devices</strong>. Forgot PIN requires <strong>৳10 Send Money</strong> via bKash/Nagad.
+                    </p>
+                </div>
+
+                <div>
+                    <label class="block text-[12px] text-[#606770] mb-1">Date of birth</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <select id="signupDay" class="px-2 py-1.5 text-[14px] border border-[#ccd0d5] rounded-md bg-white focus:outline-none focus:border-[#0866ff]"></select>
+                        <select id="signupMonth" class="px-2 py-1.5 text-[14px] border border-[#ccd0d5] rounded-md bg-white focus:outline-none focus:border-[#0866ff]">
+                            <option value="Jan">Jan</option><option value="Feb">Feb</option><option value="Mar">Mar</option>
+                            <option value="Apr">Apr</option><option value="May">May</option><option value="Jun">Jun</option>
+                            <option value="Jul">Jul</option><option value="Aug">Aug</option><option value="Sep">Sep</option>
+                            <option value="Oct">Oct</option><option value="Nov">Nov</option><option value="Dec">Dec</option>
+                        </select>
+                        <select id="signupYear" class="px-2 py-1.5 text-[14px] border border-[#ccd0d5] rounded-md bg-white focus:outline-none focus:border-[#0866ff]"></select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-[12px] text-[#606770] mb-1">Gender</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <label class="flex items-center justify-between px-2.5 py-1.5 border border-[#ccd0d5] rounded-md text-[13px] cursor-pointer hover:bg-gray-50">
+                            <span>Female</span>
+                            <input type="radio" name="signupGender" value="Female" required class="accent-[#0866ff]">
+                        </label>
+                        <label class="flex items-center justify-between px-2.5 py-1.5 border border-[#ccd0d5] rounded-md text-[13px] cursor-pointer hover:bg-gray-50">
+                            <span>Male</span>
+                            <input type="radio" name="signupGender" value="Male" checked class="accent-[#0866ff]">
+                        </label>
+                        <label class="flex items-center justify-between px-2.5 py-1.5 border border-[#ccd0d5] rounded-md text-[13px] cursor-pointer hover:bg-gray-50">
+                            <span>Custom</span>
+                            <input type="radio" name="signupGender" value="Custom" class="accent-[#0866ff]">
+                        </label>
+                    </div>
+                </div>
+
+                <div class="pt-1.5 text-center">
+                    <button type="submit" class="w-48 bg-[#00a400] hover:bg-[#008f00] text-white font-bold text-[17px] py-2 rounded-lg transition shadow-sm">
+                        Sign Up
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== FORGOT PASSWORD MODAL ==================== -->
+    <div id="forgotPasswordModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-3 overflow-y-auto">
+        <div class="bg-white w-full max-w-[430px] rounded-xl shadow-2xl border border-gray-200 overflow-hidden modal-animate">
+            <div class="px-4 py-3 border-b border-gray-200 flex items-center justify-between bg-[#f8f9fa]">
+                <div class="flex items-center gap-2">
+                    <div class="w-8 h-8 rounded-full bg-blue-100 text-[#0866ff] flex items-center justify-center">
+                        <i class="fa-solid fa-key"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-[16px] text-[#050505]">Reset Account Password</h3>
+                        <p class="text-[11px] text-[#65676b]">6-Digit Security PIN is mandatory to reset your password</p>
+                    </div>
+                </div>
+                <button onclick="closeForgotPasswordModal()" class="w-8 h-8 rounded-full hover:bg-gray-200 flex items-center justify-center text-gray-600">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <form novalidate onsubmit="handleForgotPasswordSubmit(event)" class="p-4 space-y-3">
+                <div id="forgotPwdErrorBox" class="hidden bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-[12px] font-medium"></div>
+
+                <div>
+                    <label class="block text-[12px] font-semibold text-[#050505] mb-1">Registered Gmail or Phone Number</label>
+                    <input id="fpIdentifier" type="text" required placeholder="Enter your Gmail or BD Phone Number" class="w-full px-3 py-2 text-[14px] border border-gray-300 rounded-lg focus:outline-none focus:border-[#0866ff]">
+                </div>
+
+                <div class="bg-blue-50/80 border border-blue-200 rounded-lg p-2.5">
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="text-[12px] font-bold text-blue-900"><i class="fa-solid fa-shield-halved mr-1 text-blue-600"></i>6-Digit Security PIN (Mandatory)</label>
+                        <button type="button" onclick="closeForgotPasswordModal(); openForgotPinModal();" class="text-[11px] text-pink-600 font-semibold hover:underline">Forgot PIN?</button>
+                    </div>
+                    <input id="fpSecurityPin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="••••••" class="w-full px-3 py-2 text-center text-[16px] tracking-[0.35em] font-bold bg-white border border-blue-300 rounded-lg focus:outline-none focus:border-[#0866ff]">
+                </div>
+
+                <div>
+                    <label class="block text-[12px] font-semibold text-[#050505] mb-1">Date of Birth (Account Verification)</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <select id="fpDay" class="px-2 py-2 text-[13px] border border-gray-300 rounded-lg bg-white focus:outline-none focus:border-[#0866ff]"></select>
+                        <select id="fpMonth" class="px-2 py-2 text-[13px] border border-gray-300 rounded-lg bg-white focus:outline-none focus:border-[#0866ff]">
+                            <option value="Jan">Jan</option><option value="Feb">Feb</option><option value="Mar">Mar</option>
+                            <option value="Apr">Apr</option><option value="May">May</option><option value="Jun">Jun</option>
+                            <option value="Jul">Jul</option><option value="Aug">Aug</option><option value="Sep">Sep</option>
+                            <option value="Oct">Oct</option><option value="Nov">Nov</option><option value="Dec">Dec</option>
+                        </select>
+                        <select id="fpYear" class="px-2 py-2 text-[13px] border border-gray-300 rounded-lg bg-white focus:outline-none focus:border-[#0866ff]"></select>
+                    </div>
+                </div>
+
+                <div class="pt-1 border-t border-gray-100 space-y-2.5">
+                    <div>
+                        <label class="block text-[12px] font-semibold text-[#050505] mb-1">New Strong Password</label>
+                        <div class="relative">
+                            <input id="fpNewPassword" type="password" required minlength="8" oninput="updatePasswordStrengthUI(this.value, 'fpPwdMeter')" placeholder="8+ chars (A-Z, a-z, 0-9, @#$!)" class="w-full px-3 py-2 pr-10 text-[14px] border border-gray-300 rounded-lg focus:outline-none focus:border-[#0866ff]">
+                            <button type="button" onclick="toggleInputVisibility('fpNewPassword', this)" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#65676b] hover:text-[#050505] p-1">
+                                <i class="fa-regular fa-eye text-xs"></i>
+                            </button>
+                        </div>
+                        <div id="fpPwdMeter" class="mt-1">
+                            <div class="flex gap-1 h-1.5 mb-1">
+                                <div class="pwd-bar flex-1 rounded-full bg-gray-200 transition-colors"></div>
+                                <div class="pwd-bar flex-1 rounded-full bg-gray-200 transition-colors"></div>
+                                <div class="pwd-bar flex-1 rounded-full bg-gray-200 transition-colors"></div>
+                                <div class="pwd-bar flex-1 rounded-full bg-gray-200 transition-colors"></div>
+                            </div>
+                            <p class="pwd-label text-[11px] text-[#65676b]">Must include uppercase, lowercase, number & symbol.</p>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-[12px] font-semibold text-[#050505] mb-1">Confirm New Password</label>
+                        <input id="fpConfirmPassword" type="password" required minlength="8" placeholder="Re-enter new password" class="w-full px-3 py-2 text-[14px] border border-gray-300 rounded-lg focus:outline-none focus:border-[#0866ff]">
+                    </div>
+                </div>
+
+                <button type="submit" class="w-full bg-[#0866ff] hover:bg-[#0055e5] text-white font-bold py-2.5 rounded-lg text-[15px] transition shadow-sm">
+                    Reset Password
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== FORGOT PIN MODAL (STRICT ৳10 SEND MONEY FROM SAME ACCOUNT NUMBER) ==================== -->
+    <div id="forgotPinModal" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-3 overflow-y-auto">
+        <div class="bg-white w-full max-w-[450px] rounded-xl shadow-2xl border border-gray-200 overflow-hidden modal-animate">
+            <div class="px-4 py-3 border-b border-gray-200 flex items-center justify-between bg-gradient-to-r from-pink-50 to-orange-50">
+                <div class="flex items-center gap-2">
+                    <div class="w-9 h-9 rounded-full bg-pink-600 text-white flex items-center justify-center font-bold shadow-sm">
+                        <i class="fa-solid fa-wallet"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-[16px] text-[#050505]">Forgot 6-Digit PIN Recovery</h3>
+                        <p class="text-[11px] text-pink-700 font-semibold">Mandatory ৳10 Send Money from Registered Phone</p>
+                    </div>
+                </div>
+                <button onclick="closeForgotPinModal()" class="w-8 h-8 rounded-full hover:bg-gray-200/70 flex items-center justify-center text-gray-600">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- STEP 1: Mandatory ৳10 Send Money Verification -->
+            <div id="forgotPinStep1" class="p-4 space-y-3">
+                <div class="bg-amber-50 border border-amber-300 rounded-lg p-3 text-[12px] text-amber-950 space-y-1.5">
+                    <div class="font-bold flex items-center justify-between">
+                        <span><i class="fa-solid fa-paper-plane text-pink-600 mr-1.5"></i>Mandatory ৳10 Send Money Rules:</span>
+                        <span class="bg-pink-600 text-white px-2 py-0.5 rounded font-bold">Fee: ৳10</span>
+                    </div>
+                    <p>1. Open your <strong>bKash</strong> or <strong>Nagad</strong> app and select <strong>Send Money</strong> only (Cash In / Payment not accepted).</p>
+                    <div class="flex items-center justify-between bg-white border border-amber-200 rounded-md px-3 py-1.5">
+                        <div>
+                            <span class="text-[10px] text-gray-500 block">Receiver Personal Number</span>
+                            <span class="font-extrabold text-[15px] text-pink-600 tracking-wide">01951338562</span>
+                        </div>
+                        <button type="button" onclick="copyPaymentNumber()" class="bg-gray-100 hover:bg-gray-200 text-[#050505] font-semibold px-2.5 py-1 rounded text-[11px]">
+                            <i class="fa-regular fa-copy mr-1"></i>Copy
+                        </button>
+                    </div>
+                    <p class="text-red-700 font-semibold text-[11px]">
+                        <i class="fa-solid fa-triangle-exclamation mr-1"></i>Sender bKash/Nagad number MUST match your Handbook account's registered phone number!
+                    </p>
+                </div>
+
+                <!-- Payment Method Selector -->
+                <div>
+                    <label class="block text-[12px] font-semibold text-[#050505] mb-1">1. Select Payment Gateway</label>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <button type="button" id="payMethodBkash" onclick="selectPaymentGateway('bKash')" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border-2 border-pink-600 bg-pink-50 text-pink-700 font-bold text-[14px] transition">
+                            <span class="w-3 h-3 rounded-full bg-pink-600"></span> bKash
+                        </button>
+                        <button type="button" id="payMethodNagad" onclick="selectPaymentGateway('Nagad')" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border border-gray-300 bg-white text-gray-700 font-bold text-[14px] hover:bg-orange-50 transition">
+                            <span class="w-3 h-3 rounded-full bg-orange-500"></span> Nagad
+                        </button>
+                    </div>
+                </div>
+
+                <form novalidate onsubmit="verifyAutoPaymentForPin(event)" class="space-y-2.5">
+                    <div id="forgotPinErrorBox" class="hidden bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-[12px] font-medium"></div>
+
+                    <div>
+                        <label class="block text-[12px] font-semibold text-[#050505] mb-1">2. Your Handbook Account Gmail or Phone</label>
+                        <input id="fpAccountIdentifier" type="text" required placeholder="Enter registered Gmail or Phone" class="w-full px-3 py-2 text-[13px] border border-gray-300 rounded-lg focus:outline-none focus:border-pink-600">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-[12px] font-semibold text-[#050505] mb-1">3. Sender Number (Must Match Account)</label>
+                            <input id="fpSenderNumber" type="tel" required placeholder="01XXXXXXXXX" class="w-full px-3 py-2 text-[13px] border border-gray-300 rounded-lg focus:outline-none focus:border-pink-600">
+                        </div>
+                        <div>
+                            <label class="block text-[12px] font-semibold text-[#050505] mb-1">4. Transaction Type</label>
+                            <select id="fpTxType" onchange="validateTxTypeSelection(this)" class="w-full px-2.5 py-2 text-[13px] font-semibold border border-gray-300 rounded-lg bg-white focus:outline-none focus:border-pink-600">
+                                <option value="Send Money" selected>Send Money (৳10)</option>
+                                <option value="Cash In">Cash In (Not Allowed)</option>
+                                <option value="Payment">Merchant Payment (Not Allowed)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2">
+                        <div class="col-span-2">
+                            <label class="block text-[12px] font-semibold text-[#050505] mb-1">5. Real 10-Char TrxID (<span id="selectedGatewayLabel">bKash</span>)</label>
+                            <input id="fpTrxId" type="text" required maxlength="10" placeholder="e.g. BHG84K92MP" class="w-full px-3 py-2 text-[13px] uppercase font-mono font-bold tracking-wider border border-gray-300 rounded-lg focus:outline-none focus:border-pink-600">
+                        </div>
+                        <div>
+                            <label class="block text-[12px] font-semibold text-[#050505] mb-1">Amount (৳)</label>
+                            <input id="fpPaidAmount" type="number" min="10" max="10" value="10" readonly required class="w-full px-3 py-2 text-[13px] font-bold bg-gray-100 text-gray-800 border border-gray-300 rounded-lg cursor-not-allowed">
+                        </div>
+                    </div>
+
+                    <div class="pt-1">
+                        <button type="submit" id="verifyPaymentBtn" class="w-full bg-pink-600 hover:bg-pink-700 text-white font-bold py-2.5 rounded-lg text-[14px] transition shadow-sm flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-bolt"></i> Verify ৳10 Send Money & Unlock PIN Reset
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- STEP 2: Set New 6-Digit PIN (Locked until ৳10 Send Money verified) -->
+            <div id="forgotPinStep2" class="hidden p-4 space-y-3">
+                <div class="bg-green-50 border border-green-300 rounded-lg p-3 text-center">
+                    <div class="w-10 h-10 rounded-full bg-green-600 text-white flex items-center justify-center mx-auto mb-1.5">
+                        <i class="fa-solid fa-check text-lg"></i>
+                    </div>
+                    <h4 class="font-bold text-green-900 text-[15px]">৳10 Send Money Verified!</h4>
+                    <p id="verifiedPaymentSummary" class="text-[12px] text-green-800 mt-0.5"></p>
+                </div>
+
+                <form novalidate onsubmit="completeNewPinReset(event)" class="space-y-3">
+                    <div id="newPinErrorBox" class="hidden bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-[12px] font-medium"></div>
+                    <div>
+                        <label class="block text-[12px] font-semibold text-[#050505] mb-1">Enter New 6-Digit Security PIN</label>
+                        <input id="resetNewPin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="••••••" class="w-full px-3 py-2.5 text-center text-xl tracking-[0.4em] font-bold border border-gray-300 rounded-lg focus:outline-none focus:border-[#0866ff]">
+                    </div>
+                    <div>
+                        <label class="block text-[12px] font-semibold text-[#050505] mb-1">Confirm New 6-Digit PIN</label>
+                        <input id="resetNewPinConfirm" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="••••••" class="w-full px-3 py-2.5 text-center text-xl tracking-[0.4em] font-bold border border-gray-300 rounded-lg focus:outline-none focus:border-[#0866ff]">
+                    </div>
+                    <button type="submit" class="w-full bg-[#0866ff] hover:bg-[#0055e5] text-white font-bold py-2.5 rounded-lg text-[15px] transition shadow-sm">
+                        Save New 6-Digit PIN
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== SECURITY PIN PROMPT MODAL (FOR LOG OUT & DEVICE KICK) ==================== -->
+    <div id="pinActionModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-3">
+        <div class="bg-white w-full max-w-[380px] rounded-xl shadow-2xl border border-gray-200 overflow-hidden modal-animate">
+            <div class="px-4 py-3 border-b border-gray-200 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <div class="w-8 h-8 rounded-full bg-blue-100 text-[#0866ff] flex items-center justify-center">
+                        <i class="fa-solid fa-shield-halved"></i>
+                    </div>
+                    <h3 id="pinActionTitle" class="font-bold text-[16px] text-[#050505]">Security PIN Required</h3>
+                </div>
+                <button onclick="closePinActionModal()" class="w-8 h-8 rounded-full hover:bg-gray-100 flex items-center justify-center text-gray-500">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <form novalidate onsubmit="handlePinActionConfirm(event)" class="p-4 space-y-3">
+                <p id="pinActionDesc" class="text-[13px] text-[#65676b]">Enter your 6-digit Security PIN to continue.</p>
+                <div id="pinActionError" class="hidden bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-[12px] font-medium"></div>
+                <input id="pinActionInput" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="••••••" class="w-full px-3 py-2.5 text-center text-2xl tracking-[0.45em] font-bold border border-gray-300 rounded-lg focus:outline-none focus:border-[#0866ff]">
+                <div class="flex items-center justify-between text-[12px]">
+                    <span class="text-[#65676b]">Forgot PIN?</span>
+                    <button type="button" onclick="closePinActionModal(); openForgotPinModal();" class="text-pink-600 font-semibold hover:underline">
+                        Pay ৳10 Send Money to Reset PIN
+                    </button>
+                </div>
+                <button type="submit" id="pinActionSubmitBtn" class="w-full bg-[#0866ff] hover:bg-[#0055e5] text-white font-bold py-2.5 rounded-lg text-[15px] transition">
+                    Verify PIN
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== DEVICE MANAGER & KICK DEVICES MODAL ==================== -->
+    <div id="deviceManagerModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-3">
+        <div class="bg-white w-full max-w-[440px] rounded-xl shadow-2xl border border-gray-200 overflow-hidden modal-animate">
+            <div class="px-4 py-3 border-b border-gray-200 flex items-center justify-between">
+                <div>
+                    <h3 class="font-bold text-[17px] text-[#050505]">Where You're Logged In</h3>
+                    <p class="text-[12px] text-[#65676b]">6-Digit Security PIN is required to kick any device</p>
+                </div>
+                <button onclick="closeDeviceManagerModal()" class="w-8 h-8 rounded-full hover:bg-gray-100 flex items-center justify-center text-gray-500">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div id="activeDevicesList" class="p-3 space-y-2 max-h-[340px] overflow-y-auto"></div>
+            <div class="px-4 py-3 bg-gray-50 border-t border-gray-200 flex justify-between items-center">
+                <span class="text-[12px] text-[#65676b]">Protected by 6-Digit PIN</span>
+                <button onclick="requestKickAllOtherDevices()" class="bg-red-600 hover:bg-red-700 text-white text-[13px] font-semibold px-3.5 py-1.5 rounded-lg transition">
+                    <i class="fa-solid fa-right-from-bracket mr-1"></i>Kick All Other Devices
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== SUPABASE CLOUD DATABASE SETUP MODAL ==================== -->
+    <div id="supabaseConfigModal" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-3 overflow-y-auto">
+        <div class="bg-white w-full max-w-[470px] rounded-xl shadow-2xl border border-gray-200 overflow-hidden modal-animate">
+            <div class="px-4 py-3 border-b border-gray-200 flex items-center justify-between bg-emerald-50">
+                <div class="flex items-center gap-2">
+                    <div class="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center">
+                        <i class="fa-solid fa-database"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-[16px] text-[#050505]">Supabase Cloud Database</h3>
+                        <p class="text-[11px] text-emerald-800">Save User IDs, Posts, Comments & ৳10 Records Forever</p>
+                    </div>
+                </div>
+                <button onclick="closeSupabaseConfigModal()" class="w-8 h-8 rounded-full hover:bg-gray-200 flex items-center justify-center text-gray-600">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <form onsubmit="saveCustomSupabaseConfig(event)" class="p-4 space-y-3">
+                <p class="text-[12px] text-[#65676b] leading-relaxed">
+                    Connected to your <strong>Supabase</strong> project. Every user's profile, PIN, post ID, comments, and Send Money TrxID are saved in PostgreSQL tables.
+                </p>
+                <div>
+                    <label class="block text-[12px] font-semibold text-[#050505] mb-1">Supabase Project URL</label>
+                    <input id="sbUrlInput" type="url" required placeholder="https://xxxxxxxxxxxx.supabase.co" class="w-full px-3 py-2 text-[13px] font-mono border border-gray-300 rounded-lg focus:outline-none focus:border-emerald-600">
+                </div>
+                <div>
+                    <label class="block text-[12px] font-semibold text-[#050505] mb-1">Supabase Publishable / Anon Key</label>
+                    <textarea id="sbKeyInput" rows="3" required placeholder="sb_publishable_..." class="w-full px-3 py-2 text-[12px] font-mono border border-gray-300 rounded-lg focus:outline-none focus:border-emerald-600"></textarea>
+                </div>
+                <div class="flex items-center justify-between pt-1">
+                    <button type="button" onclick="resetSupabaseConfig()" class="text-[12px] text-red-600 hover:underline font-medium">
+                        Reset to Default Project
+                    </button>
+                    <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-lg text-[14px] transition">
+                        Connect & Sync Supabase
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== MAIN HANDBOOK APP SHELL ==================== -->
+    <div id="mainAppShell" class="hidden">
+        <!-- TOP NAVIGATION BAR -->
+        <header class="fixed top-0 left-0 right-0 h-14 bg-white shadow-sm z-40 px-2 sm:px-4 flex items-center justify-between border-b border-gray-200/80">
+            <div class="flex items-center gap-2 min-w-0">
+                <a href="#" onclick="resetFeed(event)" class="flex items-center gap-2 shrink-0 group">
+                    <div class="w-10 h-10 rounded-full bg-[#0866ff] flex items-center justify-center text-white font-extrabold text-2xl shadow-sm group-hover:bg-[#0055e5] transition">
+                        H
+                    </div>
+                    <span class="hidden xl:block text-[26px] font-extrabold tracking-tight text-[#0866ff]">handbook</span>
+                </a>
+
+                <div class="relative flex items-center bg-[#f0f2f5] rounded-full px-3 h-10 w-44 sm:w-60 md:w-72 transition-all focus-within:w-56 sm:focus-within:w-72">
+                    <i class="fa-solid fa-magnifying-glass text-[#65676b] text-sm shrink-0"></i>
+                    <input
+                        id="searchInput"
+                        type="text"
+                        placeholder="Search people or posts..."
+                        oninput="handleSearch(this.value)"
+                        class="bg-transparent border-none outline-none pl-2 text-[14px] sm:text-[15px] text-[#050505] placeholder-[#65676b] w-full"
+                    >
+                    <button id="clearSearchBtn" type="button" onclick="resetFeed()" class="hidden text-gray-400 hover:text-gray-600 text-xs pl-1">
+                        <i class="fa-solid fa-circle-xmark"></i>
+                    </button>
+                </div>
+            </div>
+
+            <nav class="hidden md:flex items-center justify-center h-full flex-1 max-w-xl mx-2">
+                <button id="navHomeBtn" onclick="switchTab(this, 'home')" class="nav-tab active flex-1 h-full flex items-center justify-center text-[#0866ff] hover:bg-[#f0f2f5] rounded-lg my-1 transition" title="Home">
+                    <i class="fa-solid fa-house text-xl"></i>
+                </button>
+                <button id="navFriendsBtn" onclick="switchTab(this, 'friends')" class="nav-tab flex-1 h-full flex items-center justify-center text-[#65676b] hover:bg-[#f0f2f5] rounded-lg my-1 transition relative" title="Friends & Requests">
+                    <i class="fa-solid fa-user-group text-xl"></i>
+                    <span id="friendReqBadge" class="hidden absolute top-2 right-1/4 bg-red-600 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full leading-tight">0</span>
+                </button>
+                <button onclick="switchTab(this, 'watch')" class="nav-tab flex-1 h-full flex items-center justify-center text-[#65676b] hover:bg-[#f0f2f5] rounded-lg my-1 transition relative" title="Video">
+                    <i class="fa-solid fa-tv text-xl"></i>
+                </button>
+                <button onclick="switchTab(this, 'marketplace')" class="nav-tab flex-1 h-full flex items-center justify-center text-[#65676b] hover:bg-[#f0f2f5] rounded-lg my-1 transition" title="Marketplace">
+                    <i class="fa-solid fa-store text-xl"></i>
+                </button>
+                <button onclick="switchTab(this, 'groups')" class="nav-tab flex-1 h-full flex items-center justify-center text-[#65676b] hover:bg-[#f0f2f5] rounded-lg my-1 transition" title="Groups">
+                    <i class="fa-solid fa-users-rectangle text-xl"></i>
+                </button>
+            </nav>
+
+            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <button onclick="openCreatePostModal()" class="w-10 h-10 rounded-full bg-[#e4e6eb] hover:bg-[#d8dadf] flex items-center justify-center text-[#050505] transition" title="Create Post">
+                    <i class="fa-solid fa-plus text-lg"></i>
+                </button>
+
+                <button onclick="toggleDropdown('messengerDropdown')" class="relative w-10 h-10 rounded-full bg-[#e4e6eb] hover:bg-[#d8dadf] flex items-center justify-center text-[#050505] transition" title="Messages">
+                    <i class="fa-brands fa-facebook-messenger text-lg"></i>
+                </button>
+
+                <button onclick="toggleDropdown('notifDropdown')" class="relative w-10 h-10 rounded-full bg-[#e4e6eb] hover:bg-[#d8dadf] flex items-center justify-center text-[#050505] transition" title="Notifications">
+                    <i class="fa-solid fa-bell text-lg"></i>
+                </button>
+
+                <div class="relative">
+                    <button onclick="toggleDropdown('profileDropdown')" class="relative w-10 h-10 rounded-full overflow-hidden border border-gray-300 hover:brightness-95 transition">
+                        <img id="navUserAvatar" src="" alt="Profile" class="w-full h-full object-cover">
+                    </button>
+                    <span class="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#0866ff] border-2 border-white flex items-center justify-center text-white text-[8px]" title="6-Digit PIN Protected">
+                        <i class="fa-solid fa-shield-halved"></i>
+                    </span>
+                </div>
+            </div>
+        </header>
+
+        <!-- DROPDOWN MENUS -->
+        <div id="notifDropdown" class="hidden fixed top-14 right-4 sm:right-14 w-80 sm:w-96 bg-white rounded-xl shadow-2xl border border-gray-200 z-50 p-3 modal-animate">
+            <div class="flex items-center justify-between px-2 pb-2 border-b border-gray-100">
+                <h3 class="text-xl font-bold">Notifications</h3>
+            </div>
+            <div id="notifList" class="py-6 text-center text-sm text-[#65676b]">
+                <i class="fa-regular fa-bell-slash text-2xl mb-2 block text-gray-400"></i>
+                No notifications yet. Activity on your real posts will appear here.
+            </div>
+        </div>
+
+        <div id="messengerDropdown" class="hidden fixed top-14 right-4 sm:right-24 w-80 sm:w-96 bg-white rounded-xl shadow-2xl border border-gray-200 z-50 p-3 modal-animate">
+            <div class="flex items-center justify-between px-2 pb-2">
+                <h3 class="text-xl font-bold">Chats</h3>
+            </div>
+            <div id="chatMemberDropdownList" class="space-y-1 max-h-80 overflow-y-auto"></div>
+        </div>
+
+        <div id="profileDropdown" class="hidden fixed top-14 right-3 w-80 bg-white rounded-xl shadow-2xl border border-gray-200 z-50 p-2 modal-animate">
+            <div class="p-2 rounded-lg shadow-md border border-gray-100 mb-2">
+                <div class="flex items-center gap-3 p-1.5 rounded-lg">
+                    <img id="menuUserAvatar" src="" class="w-10 h-10 rounded-full object-cover">
+                    <div class="min-w-0">
+                        <p id="menuUserName" class="font-bold text-[15px] truncate"></p>
+                        <p id="menuUserEmail" class="text-xs text-[#65676b] truncate"></p>
+                        <p id="menuUserPhone" class="text-[11px] text-emerald-700 font-semibold truncate"></p>
+                    </div>
+                </div>
+            </div>
+
+            <button onclick="openDeviceManagerModal(); closeAllDropdowns();" class="w-full flex items-center justify-between p-2.5 hover:bg-[#f0f2f5] rounded-lg text-left font-medium text-sm">
+                <span class="flex items-center gap-3">
+                    <span class="w-9 h-9 rounded-full bg-blue-100 text-[#0866ff] flex items-center justify-center"><i class="fa-solid fa-laptop-mobile"></i></span>
+                    <span>Active Devices & Kick</span>
+                </span>
+                <span id="deviceCountBadge" class="text-xs font-bold bg-blue-100 text-[#0866ff] px-2 py-0.5 rounded-full">1</span>
+            </button>
+
+            <button onclick="openForgotPinModal(); closeAllDropdowns();" class="w-full flex items-center gap-3 p-2.5 hover:bg-[#f0f2f5] rounded-lg text-left font-medium text-sm">
+                <span class="w-9 h-9 rounded-full bg-pink-100 text-pink-600 flex items-center justify-center"><i class="fa-solid fa-shield-halved"></i></span>
+                <div>
+                    <span class="block">Reset 6-Digit PIN</span>
+                    <span class="block text-[11px] text-pink-600 font-semibold">Requires ৳10 Send Money</span>
+                </div>
+            </button>
+
+            <button onclick="requestPinProtectedLogout()" class="w-full flex items-center gap-3 p-2.5 hover:bg-red-50 text-red-600 rounded-lg text-left font-semibold text-sm mt-1 border-t border-gray-100 pt-2.5">
+                <span class="w-9 h-9 rounded-full bg-red-100 flex items-center justify-center"><i class="fa-solid fa-right-from-bracket"></i></span>
+                <span>Log Out (Requires 6-Digit PIN)</span>
+            </button>
+        </div>
+
+        <!-- MAIN 3-COLUMN LAYOUT -->
+        <div class="pt-14 min-h-screen flex justify-between">
+            <!-- LEFT SIDEBAR -->
+            <aside class="hidden lg:block w-[280px] xl:w-[320px] fixed top-14 bottom-0 left-0 overflow-y-auto custom-scroll p-2 pt-4 select-none">
+                <div class="space-y-1">
+                    <a href="#" onclick="resetFeed(event)" class="flex items-center gap-3 px-2.5 py-2 rounded-lg hover:bg-[#e4e6eb] transition font-semibold text-[15px]">
+                        <img id="sidebarUserAvatar" src="" class="w-9 h-9 rounded-full object-cover">
+                        <span id="sidebarUserName" class="truncate"></span>
+                    </a>
+                    <a href="#" onclick="openDeviceManagerModal(); return false;" class="flex items-center gap-3 px-2.5 py-2 rounded-lg hover:bg-[#e4e6eb] transition font-medium text-[15px]">
+                        <div class="w-9 h-9 rounded-full bg-blue-100 flex items-center justify-center text-[#0866ff]"><i class="fa-solid fa-shield-halved text-lg"></i></div>
+                        <span>Security PIN & Devices</span>
+                    </a>
+                    <a href="#" onclick="openFriendsTabFromSidebar(event)" class="flex items-center justify-between px-2.5 py-2 rounded-lg hover:bg-[#e4e6eb] transition font-medium text-[15px]">
+                        <span class="flex items-center gap-3">
+                            <div class="w-9 h-9 rounded-full bg-blue-100 flex items-center justify-center text-[#0866ff]"><i class="fa-solid fa-user-group text-lg"></i></div>
+                            <span>Friends & Requests</span>
+                        </span>
+                        <span id="sidebarFriendReqBadge" class="hidden bg-red-600 text-white text-xs font-bold px-2 py-0.5 rounded-full">0</span>
+                    </a>
+                    <a href="#" onclick="openCreatePostModal(); return false;" class="flex items-center gap-3 px-2.5 py-2 rounded-lg hover:bg-[#e4e6eb] transition font-medium text-[15px]">
+                        <div class="w-9 h-9 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600"><i class="fa-solid fa-pen-to-square text-lg"></i></div>
+                        <span>Create New Post</span>
+                    </a>
+                    <a href="#" onclick="openCreateStoryModal(); return false;" class="flex items-center gap-3 px-2.5 py-2 rounded-lg hover:bg-[#e4e6eb] transition font-medium text-[15px]">
+                        <div class="w-9 h-9 rounded-full bg-purple-100 flex items-center justify-center text-purple-600"><i class="fa-solid fa-circle-plus text-lg"></i></div>
+                        <span>Add to Story</span>
+                    </a>
+                </div>
+
+                <!-- Meta-style "from TaT" Sidebar Footer -->
+                <div class="px-3 pt-6 pb-2">
+                    <span class="text-[11px] text-[#65676b] block">from</span>
+                    <span class="text-[15px] font-extrabold text-[#0866ff] tracking-tight">TaT</span>
+                </div>
+            </aside>
+
+            <!-- CENTER FEED -->
+            <main class="w-full lg:ml-[280px] xl:ml-[320px] xl:mr-[320px] flex-1 flex flex-col items-center px-2 sm:px-4 py-4">
+                <div class="w-full max-w-[590px] space-y-4">
+                    <!-- MOBILE QUICK BAR (HOME & FRIENDS REQUESTS) -->
+                    <div class="flex md:hidden bg-white rounded-xl shadow-xs border border-gray-200/70 p-1 gap-1">
+                        <button onclick="switchTab(document.getElementById('navHomeBtn'), 'home')" id="mobileHomeTabBtn" class="flex-1 py-2 rounded-lg text-xs font-bold bg-blue-50 text-[#0866ff] flex items-center justify-center gap-1.5">
+                            <i class="fa-solid fa-house"></i> Feed
+                        </button>
+                        <button onclick="switchTab(document.getElementById('navFriendsBtn'), 'friends')" id="mobileFriendsTabBtn" class="flex-1 py-2 rounded-lg text-xs font-bold text-[#65676b] hover:bg-gray-100 flex items-center justify-center gap-1.5">
+                            <i class="fa-solid fa-user-group"></i> Friends
+                            <span id="mobileFriendReqBadge" class="hidden bg-red-600 text-white text-[10px] font-bold px-1.5 rounded-full">0</span>
+                        </button>
+                    </div>
+
+                    <!-- PEOPLE SEARCH & FRIEND REQUESTS PANEL -->
+                    <div id="peopleAndFriendsSection" class="hidden space-y-4"></div>
+
+                    <!-- STORIES CAROUSEL -->
+                    <div id="storiesWrapper" class="relative">
+                        <div id="storiesContainer" class="flex gap-2 overflow-x-auto no-scrollbar py-1"></div>
+                    </div>
+
+                    <!-- CREATE POST COMPOSER BOX -->
+                    <div id="composerWrapper" class="bg-white rounded-xl shadow-sm p-3 sm:p-4 border border-gray-200/70">
+                        <div class="flex items-center gap-2.5 pb-3 border-b border-gray-200">
+                            <img id="composerUserAvatar" src="" class="w-10 h-10 rounded-full object-cover shrink-0">
+                            <button id="composerPromptBtn" onclick="openCreatePostModal()" class="flex-1 bg-[#f0f2f5] hover:bg-[#e4e6eb] transition text-left px-4 py-2.5 rounded-full text-[#65676b] text-[15px] sm:text-[16px] truncate">
+                                What's on your mind?
+                            </button>
+                        </div>
+                        <div class="grid grid-cols-3 pt-2 gap-1">
+                            <button onclick="openCreatePostModal('photo')" class="flex items-center justify-center gap-2 py-2 rounded-lg hover:bg-[#f0f2f5] transition text-[#65676b] font-semibold text-xs sm:text-sm">
+                                <i class="fa-solid fa-images text-[#45bd62] text-lg"></i>
+                                <span>Photo/video</span>
+                            </button>
+                            <button onclick="openCreatePostModal('feeling')" class="flex items-center justify-center gap-2 py-2 rounded-lg hover:bg-[#f0f2f5] transition text-[#65676b] font-semibold text-xs sm:text-sm">
+                                <i class="fa-regular fa-face-laugh text-[#f7b928] text-lg"></i>
+                                <span>Feeling/activity</span>
+                            </button>
+                            <button onclick="openCreateStoryModal()" class="flex items-center justify-center gap-2 py-2 rounded-lg hover:bg-[#f0f2f5] transition text-[#65676b] font-semibold text-xs sm:text-sm">
+                                <i class="fa-solid fa-circle-plus text-[#0866ff] text-lg"></i>
+                                <span>Add Story</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- NEWS FEED POSTS CONTAINER -->
+                    <div id="feedContainer" class="space-y-4 pb-12"></div>
+                </div>
+            </main>
+
+            <!-- RIGHT SIDEBAR -->
+            <aside class="hidden xl:block w-[320px] fixed top-14 bottom-0 right-0 overflow-y-auto custom-scroll p-3 pt-4 select-none">
+                <div class="flex items-center justify-between px-2 mb-2">
+                    <h3 class="font-semibold text-[#65676b] text-[16px]">Registered Members</h3>
+                    <span id="memberCountLabel" class="text-xs font-semibold text-[#0866ff]">0</span>
+                </div>
+                <div id="contactsList" class="space-y-1"></div>
+            </aside>
+        </div>
+    </div>
+
+    <!-- ==================== CREATE POST MODAL ==================== -->
+    <div id="createPostModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-3">
+        <div class="bg-white w-full max-w-[500px] rounded-xl shadow-2xl overflow-hidden modal-animate">
+            <div class="relative py-3.5 px-4 border-b border-gray-200 text-center">
+                <h3 class="font-bold text-lg text-[#050505]">Create post</h3>
+                <button onclick="closeCreatePostModal()" class="w-9 h-9 rounded-full bg-[#e4e6eb] hover:bg-[#d8dadf] flex items-center justify-center text-[#65676b] absolute right-3 top-2.5 transition">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div class="p-4">
+                <div class="flex items-center gap-3 mb-3">
+                    <img id="modalUserAvatar" src="" class="w-10 h-10 rounded-full object-cover">
+                    <div>
+                        <p class="font-semibold text-[15px]">
+                            <span id="modalUserName"></span>
+                            <span id="selectedFeelingBadge" class="font-normal text-[#65676b]"></span>
+                        </p>
+                        <select id="postPrivacy" class="mt-0.5 bg-[#e4e6eb] text-[#050505] text-xs font-semibold px-2 py-1 rounded-md outline-none cursor-pointer">
+                            <option value="Public">🌎 Public</option>
+                            <option value="Friends">👥 Friends</option>
+                            <option value="Only me">🔒 Only me</option>
+                        </select>
+                    </div>
+                </div>
+
+                <textarea id="postTextInput" rows="4" placeholder="What's on your mind?" class="w-full resize-none border-none outline-none text-[18px] placeholder-[#65676b] text-[#050505]"></textarea>
+
+                <div id="imageInputSection" class="hidden mb-3 p-2.5 bg-[#f0f2f5] rounded-lg space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold text-[#65676b]">Upload Photo or Paste Image URL</span>
+                        <button type="button" onclick="toggleImageInput()" class="text-xs text-red-500 hover:underline">Remove</button>
+                    </div>
+                    <input id="postImageFile" type="file" accept="image/*" onchange="handleLocalImageUpload(event, 'postImageUrlInput')" class="w-full text-xs text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-[#0866ff] file:text-white hover:file:bg-[#0055e5] cursor-pointer">
+                    <input id="postImageUrlInput" type="text" placeholder="Or paste your own image URL (https://...)" class="w-full bg-white px-3 py-1.5 rounded-md text-sm border border-gray-300 outline-none focus:border-[#0866ff]">
+                </div>
+
+                <div id="feelingInputSection" class="hidden mb-3 p-2.5 bg-[#f0f2f5] rounded-lg">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-semibold text-[#65676b]">How are you feeling?</span>
+                        <button type="button" onclick="toggleFeelingInput()" class="text-xs text-red-500 hover:underline">Close</button>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5">
+                        <button type="button" onclick="setFeeling('😊 feeling happy')" class="text-xs bg-white hover:bg-blue-50 px-2.5 py-1 rounded-full border">😊 Happy</button>
+                        <button type="button" onclick="setFeeling('🥳 feeling blessed')" class="text-xs bg-white hover:bg-blue-50 px-2.5 py-1 rounded-full border">🥳 Blessed</button>
+                        <button type="button" onclick="setFeeling('💻 coding Handbook')" class="text-xs bg-white hover:bg-blue-50 px-2.5 py-1 rounded-full border">💻 Coding</button>
+                        <button type="button" onclick="setFeeling('☕ drinking coffee')" class="text-xs bg-white hover:bg-blue-50 px-2.5 py-1 rounded-full border">☕ Coffee</button>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between border border-gray-300 rounded-lg px-3 py-2.5 mb-3">
+                    <span class="text-sm font-semibold text-[#050505]">Add to your post</span>
+                    <div class="flex items-center gap-1">
+                        <button type="button" onclick="toggleImageInput()" class="w-9 h-9 rounded-full hover:bg-[#f0f2f5] flex items-center justify-center text-[#45bd62]" title="Photo/Video">
+                            <i class="fa-solid fa-images text-lg"></i>
+                        </button>
+                        <button type="button" onclick="toggleFeelingInput()" class="w-9 h-9 rounded-full hover:bg-[#f0f2f5] flex items-center justify-center text-[#f7b928]" title="Feeling/Activity">
+                            <i class="fa-regular fa-face-laugh text-lg"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <button onclick="publishPost()" class="w-full bg-[#0866ff] hover:bg-[#0055e5] text-white font-semibold py-2.5 rounded-lg transition shadow-sm">
+                    Post
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== CREATE STORY MODAL ==================== -->
+    <div id="createStoryModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-3">
+        <div class="bg-white w-full max-w-[420px] rounded-xl shadow-2xl overflow-hidden modal-animate">
+            <div class="relative py-3.5 px-4 border-b border-gray-200 text-center">
+                <h3 class="font-bold text-lg text-[#050505]">Create Your Story</h3>
+                <button onclick="closeCreateStoryModal()" class="w-9 h-9 rounded-full bg-[#e4e6eb] hover:bg-[#d8dadf] flex items-center justify-center text-[#65676b] absolute right-3 top-2.5 transition">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+            <form onsubmit="publishStory(event)" class="p-4 space-y-3">
+                <div>
+                    <label class="block text-xs font-semibold text-[#65676b] mb-1">Upload Story Photo</label>
+                    <input type="file" accept="image/*" onchange="handleLocalImageUpload(event, 'storyImageUrlInput')" class="w-full text-xs text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-[#0866ff] file:text-white hover:file:bg-[#0055e5] cursor-pointer">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-[#65676b] mb-1">Or Image URL</label>
+                    <input id="storyImageUrlInput" type="text" required placeholder="https://..." class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#0866ff]">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-[#65676b] mb-1">Story Caption (Optional)</label>
+                    <input id="storyCaptionInput" type="text" placeholder="Write a short caption..." class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#0866ff]">
+                </div>
+                <button type="submit" class="w-full bg-[#0866ff] hover:bg-[#0055e5] text-white font-bold py-2.5 rounded-lg text-[15px] transition">
+                    Share to Story
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== STORY VIEWER MODAL ==================== -->
+    <div id="storyViewerModal" class="hidden fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4">
+        <button onclick="closeStoryModal()" class="absolute top-5 right-5 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center text-xl">
+            <i class="fa-solid fa-xmark"></i>
+        </button>
+        <div class="relative w-full max-w-[380px] h-[620px] max-h-[88vh] rounded-2xl overflow-hidden bg-gray-900 shadow-2xl modal-animate">
+            <div class="absolute top-3 left-3 right-3 h-1 bg-white/30 rounded-full overflow-hidden z-20">
+                <div id="storyProgressBar" class="h-full bg-white w-0 transition-all duration-100 ease-linear"></div>
+            </div>
+            <div class="absolute top-6 left-4 right-4 flex items-center gap-3 z-20">
+                <img id="storyModalAvatar" src="" class="w-10 h-10 rounded-full border-2 border-[#0866ff] object-cover">
+                <div class="text-white drop-shadow">
+                    <p id="storyModalName" class="font-semibold text-sm"></p>
+                    <p id="storyModalTime" class="text-xs text-white/80"></p>
+                </div>
+            </div>
+            <img id="storyModalImage" src="" class="w-full h-full object-cover">
+            <div id="storyModalCaption" class="absolute bottom-6 left-4 right-4 text-center text-white font-semibold text-base bg-black/45 backdrop-blur-xs px-4 py-2 rounded-xl"></div>
+        </div>
+    </div>
+
+    <!-- ==================== REACTION BREAKDOWN MODAL (WHO REACTED) ==================== -->
+    <div id="reactionBreakdownModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-3">
+        <div class="bg-white w-full max-w-[440px] rounded-xl shadow-2xl overflow-hidden modal-animate">
+            <div class="flex items-center justify-between px-4 pt-3 border-b border-gray-200">
+                <div id="reactionModalTabs" class="flex items-center gap-1 overflow-x-auto no-scrollbar"></div>
+                <button onclick="closeReactionBreakdownModal()" class="w-8 h-8 rounded-full bg-[#e4e6eb] hover:bg-[#d8dadf] flex items-center justify-center text-[#65676b] shrink-0 mb-2">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div id="reactionModalList" class="p-3 max-h-[340px] overflow-y-auto space-y-2.5"></div>
+        </div>
+    </div>
+
+    <!-- ==================== MINI MESSENGER CHAT BOX ==================== -->
+    <div id="chatBox" class="hidden fixed bottom-0 right-4 sm:right-6 w-80 bg-white rounded-t-xl shadow-2xl border border-gray-300 z-40 overflow-hidden modal-animate">
+        <div class="bg-white px-3 py-2.5 border-b border-gray-200 flex items-center justify-between shadow-2xs">
+            <div class="flex items-center gap-2.5">
+                <div class="relative">
+                    <img id="chatAvatar" src="" class="w-8 h-8 rounded-full object-cover">
+                    <span class="w-2.5 h-2.5 bg-green-500 rounded-full border-2 border-white absolute bottom-0 right-0"></span>
+                </div>
+                <div>
+                    <p id="chatName" class="font-semibold text-sm leading-tight"></p>
+                    <p class="text-[11px] text-[#65676b]">Handbook Member</p>
+                </div>
+            </div>
+            <button onclick="closeChat()" class="w-7 h-7 rounded-full hover:bg-[#f0f2f5] flex items-center justify-center text-[#0866ff]">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <div id="chatMessages" class="h-64 p-3 overflow-y-auto space-y-2 bg-white text-sm"></div>
+
+        <form onsubmit="sendChatMessage(event)" class="p-2 border-t border-gray-200 flex items-center gap-2 bg-white">
+            <input id="chatInput" type="text" placeholder="Aa" class="flex-1 bg-[#f0f2f5] rounded-full px-3.5 py-1.5 text-sm outline-none">
+            <button type="submit" class="w-8 h-8 rounded-full hover:bg-[#f0f2f5] flex items-center justify-center text-[#0866ff]">
+                <i class="fa-solid fa-paper-plane text-sm"></i>
+            </button>
+        </form>
+    </div>
+
+    <!-- ==================== SUPABASE CLOUD STATUS BADGE ==================== -->
+    <button onclick="openSupabaseConfigModal()" id="cloudSyncBadge" title="Click to view or configure Supabase Database" class="fixed bottom-3 left-3 z-30 bg-white/95 backdrop-blur border border-gray-200 shadow-md rounded-full px-3 py-1 text-[11px] font-semibold text-gray-700 hover:bg-gray-50 flex items-center gap-1.5 cursor-pointer transition">
+        <span id="cloudSyncDot" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+        <span id="cloudSyncText">Connecting Supabase...</span>
+    </button>
+
+    <!-- ==================== TOAST NOTIFICATION ==================== -->
+    <div id="toast" class="fixed bottom-12 left-5 bg-[#242526] text-white px-4 py-2.5 rounded-lg shadow-lg text-sm font-medium opacity-0 pointer-events-none transition-opacity duration-300 z-50">
+        Action completed
+    </div>
+
+    <script>
+        // ==================== SUPABASE CONFIGURATION ====================
+        const DEFAULT_SUPABASE_URL = "https://itmkhdyixhoxhqsibdtu.supabase.co";
+        const DEFAULT_SUPABASE_ANON_KEY = "sb_publishable_C-FYGyc-jCAFOOdOp3dNKw_aLUzHfbo";
+
+        let supabaseUrl = localStorage.getItem('handbook_sb_url') || DEFAULT_SUPABASE_URL;
+        let supabaseKey = localStorage.getItem('handbook_sb_key') || DEFAULT_SUPABASE_ANON_KEY;
+        let supabaseClient = null;
+        let isSupabaseConnected = false;
+
+        // ==================== GLOBAL STATE ====================
+        let users = JSON.parse(localStorage.getItem('handbook_real_users_v1') || '[]');
+        let posts = JSON.parse(localStorage.getItem('handbook_real_posts_v1') || '[]');
+        let stories = JSON.parse(localStorage.getItem('handbook_real_stories_v1') || '[]');
+        let usedTrxIds = JSON.parse(localStorage.getItem('handbook_used_trx_v1') || '[]');
+        let currentUser = JSON.parse(localStorage.getItem('handbook_current_user_v1') || 'null');
+        let activeTab = 'home';
+        let selectedGateway = 'bKash';
+        let verifiedPinResetUserId = null;
+        let pendingPinAction = null;
+        let activeChatUser = null;
+        let chatHistory = JSON.parse(localStorage.getItem('handbook_chat_history_v1') || '{}');
+        let storyTimer = null;
+        let currentFeeling = '';
+
+        const REACTIONS = {
+            like: { emoji: '👍', label: 'Like', color: '#0866ff' },
+            love: { emoji: '❤️', label: 'Love', color: '#f33e58' },
+            care: { emoji: '🤗', label: 'Care', color: '#f7b125' },
+            haha: { emoji: '😆', label: 'Haha', color: '#f7b125' },
+            wow:  { emoji: '😮', label: 'Wow',  color: '#f7b125' },
+            sad:  { emoji: '😢', label: 'Sad',  color: '#f7b125' },
+            angry:{ emoji: '😡', label: 'Angry',color: '#e9710f' }
+        };
+
+        // ==================== INITIALIZATION ====================
+        document.addEventListener('DOMContentLoaded', async () => {
+            populateDateDropdowns();
+            await initSupabase();
+            checkAuthState();
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('.reaction-wrapper')) {
+                document.querySelectorAll('.reaction-dock.open').forEach(d => d.classList.remove('open'));
+            }
+            if (!e.target.closest('header') && !e.target.closest('#notifDropdown') && !e.target.closest('#messengerDropdown') && !e.target.closest('#profileDropdown')) {
+                closeAllDropdowns();
+            }
+        });
+
+        function populateDateDropdowns() {
+            const daySelects = [document.getElementById('signupDay'), document.getElementById('fpDay')];
+            const yearSelects = [document.getElementById('signupYear'), document.getElementById('fpYear')];
+
+            daySelects.forEach(sel => {
+                if (!sel) return;
+                sel.innerHTML = '';
+                for (let d = 1; d <= 31; d++) {
+                    const opt = document.createElement('option');
+                    opt.value = d;
+                    opt.textContent = d;
+                    if (d === 15) opt.selected = true;
+                    sel.appendChild(opt);
+                }
+            });
+
+            yearSelects.forEach(sel => {
+                if (!sel) return;
+                sel.innerHTML = '';
+                const currentYear = 2027;
+                for (let y = currentYear - 13; y >= 1950; y--) {
+                    const opt = document.createElement('option');
+                    opt.value = y;
+                    opt.textContent = y;
+                    if (y === 2000) opt.selected = true;
+                    sel.appendChild(opt);
+                }
+            });
+        }
+
+        // ==================== SUPABASE INIT & REALTIME SYNC ====================
+        async function initSupabase() {
+            const dot = document.getElementById('cloudSyncDot');
+            const text = document.getElementById('cloudSyncText');
+
+            if (!supabaseUrl || !supabaseKey || !window.supabase) {
+                isSupabaseConnected = false;
+                dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+                text.textContent = 'Local Storage Mode';
+                return;
+            }
+
+            try {
+                supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey, {
+                    realtime: {
+                        params: { eventsPerSecond: 2 }
+                    }
+                });
+                await syncFromSupabase();
+                subscribeToSupabaseRealtime();
+                isSupabaseConnected = true;
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+                text.textContent = 'Supabase Cloud Connected';
+            } catch (err) {
+                console.warn('Supabase sync notice:', err);
+                isSupabaseConnected = false;
+                dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+                text.textContent = 'Local Backup Active (Run SQL Setup)';
+            }
+        }
+
+        async function syncFromSupabase() {
+            if (!supabaseClient) return;
+
+            const [usersRes, postsRes, storiesRes, txRes] = await Promise.all([
+                supabaseClient.from('handbook_users').select('*'),
+                supabaseClient.from('handbook_posts').select('*').order('created_at', { ascending: false }),
+                supabaseClient.from('handbook_stories').select('*').order('created_at', { ascending: false }),
+                supabaseClient.from('handbook_transactions').select('*')
+            ]);
+
+            if (!usersRes.error && Array.isArray(usersRes.data)) {
+                users = usersRes.data.map(row => row.data || row);
+                localStorage.setItem('handbook_real_users_v1', JSON.stringify(users));
+                if (currentUser) {
+                    const updatedMe = users.find(u => u.id === currentUser.id);
+                    if (updatedMe) {
+                        currentUser = updatedMe;
+                        localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+                    }
+                }
+            }
+
+            if (!postsRes.error && Array.isArray(postsRes.data)) {
+                posts = postsRes.data.map(row => row.data || row);
+                localStorage.setItem('handbook_real_posts_v1', JSON.stringify(posts));
+            }
+
+            if (!storiesRes.error && Array.isArray(storiesRes.data)) {
+                stories = storiesRes.data.map(row => row.data || row);
+                localStorage.setItem('handbook_real_stories_v1', JSON.stringify(stories));
+            }
+
+            if (!txRes.error && Array.isArray(txRes.data)) {
+                usedTrxIds = txRes.data.map(row => row.trx_id);
+                localStorage.setItem('handbook_used_trx_v1', JSON.stringify(usedTrxIds));
+            }
+        }
+
+        function subscribeToSupabaseRealtime() {
+            if (!supabaseClient) return;
+
+            const refreshSyncedViews = async () => {
+                await syncFromSupabase();
+                if (currentUser) {
+                    renderContacts();
+                    updateUserUI();
+                    updateFriendBadges();
+                    renderFeed(document.getElementById('searchInput')?.value.trim().toLowerCase() || '');
+                    renderStories();
+                    if (activeTab === 'friends' || document.getElementById('searchInput')?.value.trim()) {
+                        renderPeopleAndFriendsPanel(document.getElementById('searchInput')?.value.trim().toLowerCase() || '');
+                    }
+                } else {
+                    renderSavedAccounts();
+                }
+            };
+
+            // Use safe polling fallback in restricted sandboxed iframes where WebSockets are blocked
+            const isSandboxedFrame = (() => {
+                try {
+                    return window.self !== window.top && !window.WebSocket;
+                } catch (e) {
+                    return true;
+                }
+            })();
+
+            if (window._sbPollTimer) clearInterval(window._sbPollTimer);
+            window._sbPollTimer = setInterval(refreshSyncedViews, 8000);
+
+            if (isSandboxedFrame) return;
+
+            try {
+                supabaseClient
+                    .channel('handbook-live-channel')
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'handbook_users' }, refreshSyncedViews)
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'handbook_posts' }, refreshSyncedViews)
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'handbook_stories' }, refreshSyncedViews)
+                    .subscribe();
+            } catch (wsErr) {
+                console.warn('WebSocket realtime unavailable in preview, using HTTPS sync:', wsErr);
+            }
+        }
+
+        async function savePostToDB(postObj) {
+            const idx = posts.findIndex(p => p.id === postObj.id);
+            if (idx >= 0) posts[idx] = postObj;
+            else posts.unshift(postObj);
+            localStorage.setItem('handbook_real_posts_v1', JSON.stringify(posts));
+
+            if (supabaseClient) {
+                await supabaseClient.from('handbook_posts').upsert({
+                    id: postObj.id,
+                    author_id: postObj.authorId,
+                    author_name: postObj.authorName,
+                    author_avatar: postObj.authorAvatar,
+                    post_text: postObj.text,
+                    image_url: postObj.image || '',
+                    privacy: postObj.privacy,
+                    feeling: postObj.feeling || '',
+                    reaction_counts: postObj.reactions || {},
+                    comments: postObj.comments || [],
+                    shares: postObj.shares || 0,
+                    created_at: postObj.createdAt,
+                    data: postObj
+                });
+            }
+        }
+
+        async function saveStoryToDB(storyObj) {
+            stories.unshift(storyObj);
+            localStorage.setItem('handbook_real_stories_v1', JSON.stringify(stories));
+
+            if (supabaseClient) {
+                await supabaseClient.from('handbook_stories').upsert({
+                    id: storyObj.id,
+                    author_id: storyObj.authorId,
+                    author_name: storyObj.authorName,
+                    author_avatar: storyObj.authorAvatar,
+                    image_url: storyObj.image,
+                    caption: storyObj.caption || '',
+                    created_at: storyObj.createdAt,
+                    data: storyObj
+                });
+            }
+        }
+
+        async function saveTransactionToDB(txObj) {
+            if (!usedTrxIds.includes(txObj.trx_id)) {
+                usedTrxIds.push(txObj.trx_id);
+                localStorage.setItem('handbook_used_trx_v1', JSON.stringify(usedTrxIds));
+            }
+            if (supabaseClient) {
+                await supabaseClient.from('handbook_transactions').upsert({
+                    trx_id: txObj.trx_id,
+                    user_id: txObj.user_id,
+                    gateway: txObj.gateway,
+                    sender_phone: txObj.sender_phone,
+                    receiver_phone: txObj.receiver_phone,
+                    amount: txObj.amount,
+                    tx_type: txObj.tx_type,
+                    data: txObj
+                });
+            }
+        }
+
+        // ==================== STRICT VALIDATION HELPERS ====================
+        function normalizeBDPhone(raw) {
+            let cleaned = (raw || '').replace(/[\s\-()]/g, '');
+            if (cleaned.startsWith('+880')) cleaned = '0' + cleaned.slice(4);
+            else if (cleaned.startsWith('880')) cleaned = '0' + cleaned.slice(3);
+            return cleaned;
+        }
+
+        function validateRealBDPhone(phone) {
+            const normalized = normalizeBDPhone(phone);
+            if (!/^01[3-9][0-9]{8}$/.test(normalized)) {
+                return { valid: false, msg: 'Enter a valid 11-digit Bangladeshi mobile number (013, 014, 015, 016, 017, 018, or 019).' };
+            }
+            const subscriber = normalized.slice(3);
+            if (/^(\d)\1{7}$/.test(subscriber)) {
+                return { valid: false, msg: 'Fake repeated mobile numbers are not allowed.' };
+            }
+            if (['12345678', '87654321', '00000000', '11111111', '22222222'].includes(subscriber)) {
+                return { valid: false, msg: 'Fake sequential mobile numbers are blocked.' };
+            }
+            const uniqueDigits = new Set(subscriber.split('')).size;
+            if (uniqueDigits <= 2) {
+                return { valid: false, msg: 'Please enter a real active Bangladeshi phone number.' };
+            }
+            return { valid: true, normalized };
+        }
+
+        function validateRealGmail(email) {
+            const cleaned = (email || '').trim().toLowerCase();
+            if (!/^[a-z0-9._]{6,30}@gmail\.com$/.test(cleaned)) {
+                return { valid: false, msg: 'Enter a real Gmail address (6–30 characters before @gmail.com).' };
+            }
+            const localPart = cleaned.split('@')[0];
+            if (/^[0-9]+$/.test(localPart)) {
+                return { valid: false, msg: 'Gmail username cannot be numbers only.' };
+            }
+            if (/^(.)\1+$/.test(localPart)) {
+                return { valid: false, msg: 'Fake repeated character Gmail addresses are blocked.' };
+            }
+            const bannedWords = ['test', 'fake', 'demo', 'dummy', 'asdf', 'qwerty', 'admin', 'sample', 'temp', 'abc123', 'user123'];
+            if (bannedWords.some(word => localPart.includes(word))) {
+                return { valid: false, msg: 'Dummy or test Gmail addresses are not allowed. Use your real Gmail.' };
+            }
+            return { valid: true, cleaned };
+        }
+
+        function validateStrongPassword(pwd, firstName = '', gmail = '', phone = '') {
+            if (!pwd || pwd.length < 8) {
+                return { valid: false, msg: 'Password must be at least 8 characters long.' };
+            }
+            if (!/[A-Z]/.test(pwd)) {
+                return { valid: false, msg: 'Password must contain at least 1 uppercase letter (A-Z).' };
+            }
+            if (!/[a-z]/.test(pwd)) {
+                return { valid: false, msg: 'Password must contain at least 1 lowercase letter (a-z).' };
+            }
+            if (!/[0-9]/.test(pwd)) {
+                return { valid: false, msg: 'Password must contain at least 1 number (0-9).' };
+            }
+            if (!/[^A-Za-z0-9]/.test(pwd)) {
+                return { valid: false, msg: 'Password must contain at least 1 special symbol (@, #, $, !, %, *, ?, &).' };
+            }
+            const lower = pwd.toLowerCase();
+            const weakList = ['12345678', 'password', 'qwerty123', 'handbook', '11111111', '00000000'];
+            if (weakList.some(w => lower.includes(w))) {
+                return { valid: false, msg: 'That password is too common. Choose a stronger unique password.' };
+            }
+            if (firstName && firstName.trim().length >= 3 && lower.includes(firstName.trim().toLowerCase())) {
+                return { valid: false, msg: 'Password cannot contain your name.' };
+            }
+            if (phone && normalizeBDPhone(phone).length === 11 && lower.includes(normalizeBDPhone(phone))) {
+                return { valid: false, msg: 'Password cannot contain your phone number.' };
+            }
+            return { valid: true };
+        }
+
+        function validateSecurityPin(pin) {
+            if (!/^[0-9]{6}$/.test(pin)) {
+                return { valid: false, msg: 'Security PIN must be exactly 6 numeric digits.' };
+            }
+            const weakPins = ['000000', '111111', '222222', '333333', '444444', '555555', '666666', '777777', '888888', '999999', '123456', '654321', '123123'];
+            if (weakPins.includes(pin)) {
+                return { valid: false, msg: 'Please choose a stronger 6-digit PIN (avoid 123456 or repeated digits).' };
+            }
+            return { valid: true };
+        }
+
+        function updatePasswordStrengthUI(pwd, meterId) {
+            const meter = document.getElementById(meterId);
+            if (!meter) return;
+            const bars = meter.querySelectorAll('.pwd-bar');
+            const label = meter.querySelector('.pwd-label');
+
+            let score = 0;
+            if (pwd.length >= 8) score++;
+            if (/[A-Z]/.test(pwd) && /[a-z]/.test(pwd)) score++;
+            if (/[0-9]/.test(pwd)) score++;
+            if (/[^A-Za-z0-9]/.test(pwd)) score++;
+
+            const colors = ['bg-gray-200', 'bg-red-500', 'bg-amber-500', 'bg-blue-500', 'bg-emerald-500'];
+            bars.forEach((bar, i) => {
+                bar.className = `pwd-bar flex-1 rounded-full transition-colors ${i < score ? colors[score] : 'bg-gray-200'}`;
+            });
+
+            if (!pwd) {
+                label.textContent = 'Use 8+ chars with uppercase, lowercase, number & symbol (@#$!%*?&).';
+                label.className = 'pwd-label text-[11px] text-[#65676b]';
+            } else if (score < 4) {
+                label.textContent = 'Weak/Medium — Add uppercase, lowercase, number & special symbol.';
+                label.className = 'pwd-label text-[11px] text-amber-700 font-medium';
+            } else {
+                label.textContent = 'Strong Password ✓';
+                label.className = 'pwd-label text-[11px] text-emerald-700 font-bold';
+            }
+        }
+
+        // ==================== MODAL OPEN / CLOSE HELPERS ====================
+        function openSignupModal() {
+            document.getElementById('signupErrorBox').classList.add('hidden');
+            document.getElementById('signupModal').classList.remove('hidden');
+        }
+        function closeSignupModal() {
+            document.getElementById('signupModal').classList.add('hidden');
+        }
+
+        function openForgotPasswordModal() {
+            document.getElementById('forgotPwdErrorBox').classList.add('hidden');
+            document.getElementById('forgotPasswordModal').classList.remove('hidden');
+        }
+        function closeForgotPasswordModal() {
+            document.getElementById('forgotPasswordModal').classList.add('hidden');
+        }
+
+        function openForgotPinModal() {
+            document.getElementById('forgotPinErrorBox').classList.add('hidden');
+            document.getElementById('newPinErrorBox').classList.add('hidden');
+            document.getElementById('forgotPinStep1').classList.remove('hidden');
+            document.getElementById('forgotPinStep2').classList.add('hidden');
+            verifiedPinResetUserId = null;
+            document.getElementById('forgotPinModal').classList.remove('hidden');
+        }
+        function closeForgotPinModal() {
+            document.getElementById('forgotPinModal').classList.add('hidden');
+        }
+
+        function openSupabaseConfigModal() {
+            document.getElementById('sbUrlInput').value = supabaseUrl;
+            document.getElementById('sbKeyInput').value = supabaseKey;
+            document.getElementById('supabaseConfigModal').classList.remove('hidden');
+        }
+        function closeSupabaseConfigModal() {
+            document.getElementById('supabaseConfigModal').classList.add('hidden');
+        }
+
+        async function saveCustomSupabaseConfig(e) {
+            e.preventDefault();
+            supabaseUrl = document.getElementById('sbUrlInput').value.trim();
+            supabaseKey = document.getElementById('sbKeyInput').value.trim();
+            localStorage.setItem('handbook_sb_url', supabaseUrl);
+            localStorage.setItem('handbook_sb_key', supabaseKey);
+            closeSupabaseConfigModal();
+            await initSupabase();
+            checkAuthState();
+            showToast('Supabase config updated!');
+        }
+
+        async function resetSupabaseConfig() {
+            localStorage.removeItem('handbook_sb_url');
+            localStorage.removeItem('handbook_sb_key');
+            supabaseUrl = DEFAULT_SUPABASE_URL;
+            supabaseKey = DEFAULT_SUPABASE_ANON_KEY;
+            closeSupabaseConfigModal();
+            await initSupabase();
+            checkAuthState();
+            showToast('Reset to default Supabase project');
+        }
+
+        function toggleInputVisibility(inputId, btn) {
+            const input = document.getElementById(inputId);
+            if (!input) return;
+            const isPwd = input.type === 'password';
+            input.type = isPwd ? 'text' : 'password';
+            const icon = btn.querySelector('i');
+            if (icon && (icon.classList.contains('fa-eye') || icon.classList.contains('fa-eye-slash'))) {
+                icon.classList.toggle('fa-eye', !isPwd);
+                icon.classList.toggle('fa-eye-slash', isPwd);
+            }
+        }
+
+        // ==================== AUTHENTICATION FLOW ====================
+        function checkAuthState() {
+            const authScreen = document.getElementById('authScreen');
+            const mainApp = document.getElementById('mainAppShell');
+
+            if (currentUser) {
+                const freshUser = users.find(u => u.id === currentUser.id);
+                if (!freshUser) {
+                    currentUser = null;
+                    localStorage.removeItem('handbook_current_user_v1');
+                    authScreen.classList.remove('hidden');
+                    mainApp.classList.add('hidden');
+                    renderSavedAccounts();
+                    return;
+                }
+                currentUser = freshUser;
+                authScreen.classList.add('hidden');
+                mainApp.classList.remove('hidden');
+                updateUserUI();
+                updateFriendBadges();
+                renderStories();
+                renderFeed();
+                renderContacts();
+            } else {
+                authScreen.classList.remove('hidden');
+                mainApp.classList.add('hidden');
+                renderSavedAccounts();
+            }
+        }
+
+        function renderSavedAccounts() {
+            const wrapper = document.getElementById('savedAccountsWrapper');
+            const grid = document.getElementById('savedAccountsGrid');
+            if (!users || users.length === 0) {
+                wrapper.classList.add('hidden');
+                return;
+            }
+            wrapper.classList.remove('hidden');
+            grid.innerHTML = users.slice(0, 6).map(u => `
+                <div onclick="prefillLoginAccount('${u.gmail}')" class="w-32 bg-white rounded-xl border border-gray-200 overflow-hidden shadow-xs hover:shadow-md transition cursor-pointer group">
+                    <div class="h-28 overflow-hidden bg-gray-100">
+                        <img src="${u.avatar}" class="w-full h-full object-cover group-hover:scale-105 transition">
+                    </div>
+                    <div class="p-2 text-center">
+                        <p class="font-semibold text-[13px] text-[#1c1e21] truncate">${escapeHTML(u.name)}</p>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function prefillLoginAccount(gmail) {
+            document.getElementById('loginIdentifier').value = gmail;
+            document.getElementById('loginPassword').focus();
+            showToast('Enter your Password and 6-Digit PIN to log in');
+        }
+
+        function getDeviceLabel() {
+            const ua = navigator.userAgent;
+            if (/Android/i.test(ua)) return 'Android Mobile Browser';
+            if (/iPhone|iPad/i.test(ua)) return 'iOS Safari/Browser';
+            if (/Windows/i.test(ua)) return 'Windows PC Browser';
+            if (/Mac/i.test(ua)) return 'MacBook / macOS Browser';
+            return 'Web Browser Session';
+        }
+
+        async function handleDirectSignup(e) {
+            e.preventDefault();
+            const errBox = document.getElementById('signupErrorBox');
+            errBox.classList.add('hidden');
+
+            const firstName = document.getElementById('signupFirstName').value.trim();
+            const surname = document.getElementById('signupSurname').value.trim();
+            const rawGmail = document.getElementById('signupGmail').value;
+            const rawPhone = document.getElementById('signupPhone').value;
+            const password = document.getElementById('signupPassword').value;
+            const pin = document.getElementById('signupPin').value.trim();
+            const pinConfirm = document.getElementById('signupPinConfirm').value.trim();
+            const day = document.getElementById('signupDay').value;
+            const month = document.getElementById('signupMonth').value;
+            const year = document.getElementById('signupYear').value;
+            const genderEl = document.querySelector('input[name="signupGender"]:checked');
+            const gender = genderEl ? genderEl.value : 'Male';
+
+            if (firstName.length < 2 || surname.length < 2) {
+                return showBoxError(errBox, 'Please enter your real first name and surname.');
+            }
+
+            const gmailCheck = validateRealGmail(rawGmail);
+            if (!gmailCheck.valid) return showBoxError(errBox, gmailCheck.msg);
+
+            const phoneCheck = validateRealBDPhone(rawPhone);
+            if (!phoneCheck.valid) return showBoxError(errBox, phoneCheck.msg);
+
+            const pwdCheck = validateStrongPassword(password, firstName, gmailCheck.cleaned, phoneCheck.normalized);
+            if (!pwdCheck.valid) return showBoxError(errBox, pwdCheck.msg);
+
+            const pinCheck = validateSecurityPin(pin);
+            if (!pinCheck.valid) return showBoxError(errBox, pinCheck.msg);
+
+            if (pin !== pinConfirm) {
+                return showBoxError(errBox, '6-Digit PIN and Confirm PIN do not match.');
+            }
+
+            if (users.some(u => u.gmail === gmailCheck.cleaned)) {
+                return showBoxError(errBox, 'An account with this Gmail already exists. Please log in.');
+            }
+            if (users.some(u => u.phone === phoneCheck.normalized)) {
+                return showBoxError(errBox, 'An account with this mobile number already exists. Please log in.');
+            }
+
+            const fullName = `${firstName} ${surname}`;
+            const deviceSessionId = 'dev_' + Date.now();
+            localStorage.setItem('handbook_device_session_id', deviceSessionId);
+
+            const newUser = {
+                id: 'usr_' + Date.now(),
+                name: fullName,
+                gmail: gmailCheck.cleaned,
+                phone: phoneCheck.normalized,
+                password: password,
+                pin: pin,
+                dob: `${day} ${month} ${year}`,
+                gender: gender,
+                avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(fullName)}&background=0866ff&color=fff&size=256&bold=true`,
+                friends: [],
+                friendRequestsSent: [],
+                friendRequestsReceived: [],
+                devices: [{
+                    id: deviceSessionId,
+                    name: getDeviceLabel(),
+                    location: 'Dhaka, Bangladesh',
+                    time: 'Active now'
+                }],
+                createdAt: Date.now()
+            };
+
+            await saveUserToDB(newUser);
+            currentUser = newUser;
+            localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+
+            closeSignupModal();
+            document.getElementById('signupForm').reset();
+            checkAuthState();
+            showToast(`Welcome to Handbook, ${firstName}! Account saved.`);
+        }
+
+        async function handleLoginSubmit(e) {
+            e.preventDefault();
+            const errBox = document.getElementById('loginErrorBox');
+            const submitBtn = document.getElementById('loginSubmitBtn');
+            const idInput = document.getElementById('loginIdentifier');
+            const pwdInput = document.getElementById('loginPassword');
+            const pinInput = document.getElementById('loginPin');
+
+            clearLoginFieldError();
+
+            const identifierRaw = idInput.value.trim();
+            const password = pwdInput.value;
+            const pin = pinInput.value.trim();
+
+            if (!identifierRaw) {
+                highlightInvalidInput(idInput);
+                return showBoxError(errBox, 'Please enter your Gmail address or Bangladeshi mobile number.');
+            }
+            if (!password) {
+                highlightInvalidInput(pwdInput);
+                return showBoxError(errBox, 'Please enter your password.');
+            }
+            if (!/^[0-9]{6}$/.test(pin)) {
+                highlightInvalidInput(pinInput);
+                return showBoxError(errBox, 'Please enter your valid 6-Digit Security PIN.');
+            }
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Checking Account...';
+            }
+
+            try {
+                await syncFromSupabase();
+            } catch (syncErr) {
+                console.warn('Sync check warning:', syncErr);
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Log In';
+                }
+            }
+
+            const normalizedPhone = normalizeBDPhone(identifierRaw);
+            const lowerEmail = identifierRaw.toLowerCase();
+
+            if (!users || users.length === 0) {
+                highlightInvalidInput(idInput);
+                return showBoxError(errBox, 'No account exists yet! Please click "Create New Account" first.');
+            }
+
+            const user = users.find(u => (u.gmail && u.gmail.toLowerCase() === lowerEmail) || (u.phone && normalizeBDPhone(u.phone) === normalizedPhone));
+            if (!user) {
+                highlightInvalidInput(idInput);
+                return showBoxError(errBox, 'Account not found! No Handbook ID exists with this Gmail or mobile number.');
+            }
+            if (user.password !== password) {
+                highlightInvalidInput(pwdInput);
+                return showBoxError(errBox, 'Wrong Password! The password you entered is incorrect.');
+            }
+            if (user.pin !== pin) {
+                highlightInvalidInput(pinInput);
+                return showBoxError(errBox, 'Wrong 6-Digit Security PIN! Use "Forgot 6-Digit PIN?" if you forgot it.');
+            }
+
+            let deviceSessionId = localStorage.getItem('handbook_device_session_id');
+            if (!deviceSessionId) {
+                deviceSessionId = 'dev_' + Date.now();
+                localStorage.setItem('handbook_device_session_id', deviceSessionId);
+            }
+
+            user.devices = user.devices || [];
+            const existingDev = user.devices.find(d => d.id === deviceSessionId);
+            if (existingDev) {
+                existingDev.time = 'Active now';
+            } else {
+                user.devices.push({
+                    id: deviceSessionId,
+                    name: getDeviceLabel(),
+                    location: 'Bangladesh',
+                    time: 'Active now'
+                });
+            }
+
+            await saveUserToDB(user);
+            currentUser = user;
+            localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+
+            document.getElementById('loginForm').reset();
+            checkAuthState();
+            showToast(`Logged in as ${user.name}`);
+        }
+
+        function highlightInvalidInput(el) {
+            if (!el) return;
+            el.classList.remove('border-[#dddfe2]');
+            el.classList.add('border-red-500', 'bg-red-50/40', 'ring-1', 'ring-red-500');
+            el.focus();
+        }
+
+        function clearLoginFieldError() {
+            const errBox = document.getElementById('loginErrorBox');
+            if (errBox) errBox.classList.add('hidden');
+            ['loginIdentifier', 'loginPassword', 'loginPin'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.classList.remove('border-red-500', 'bg-red-50/40', 'ring-1', 'ring-red-500');
+                    el.classList.add('border-[#dddfe2]');
+                }
+            });
+        }
+
+        // ==================== FORGOT PASSWORD (MANDATORY 6-DIGIT PIN) ====================
+        async function handleForgotPasswordSubmit(e) {
+            e.preventDefault();
+            const errBox = document.getElementById('forgotPwdErrorBox');
+            errBox.classList.add('hidden');
+
+            const identifier = document.getElementById('fpIdentifier').value.trim();
+            const pin = document.getElementById('fpSecurityPin').value.trim();
+            const dob = `${document.getElementById('fpDay').value} ${document.getElementById('fpMonth').value} ${document.getElementById('fpYear').value}`;
+            const newPwd = document.getElementById('fpNewPassword').value;
+            const confirmPwd = document.getElementById('fpConfirmPassword').value;
+
+            await syncFromSupabase();
+
+            const normalizedPhone = normalizeBDPhone(identifier);
+            const user = users.find(u => u.gmail.toLowerCase() === identifier.toLowerCase() || u.phone === normalizedPhone);
+            if (!user) {
+                return showBoxError(errBox, 'Account not found! No Handbook account exists with this Gmail or phone number.');
+            }
+            if (!/^[0-9]{6}$/.test(pin) || user.pin !== pin) {
+                return showBoxError(errBox, 'Wrong 6-Digit Security PIN! You must enter your exact 6-digit PIN to reset password.');
+            }
+            if (user.dob !== dob) {
+                return showBoxError(errBox, 'Date of birth does not match this account.');
+            }
+
+            const pwdCheck = validateStrongPassword(newPwd, user.name.split(' ')[0], user.gmail, user.phone);
+            if (!pwdCheck.valid) return showBoxError(errBox, pwdCheck.msg);
+
+            if (newPwd !== confirmPwd) {
+                return showBoxError(errBox, 'New password and confirm password do not match.');
+            }
+
+            user.password = newPwd;
+            await saveUserToDB(user);
+
+            closeForgotPasswordModal();
+            showToast('Password successfully reset! You can now log in.');
+        }
+
+        // ==================== FORGOT PIN (STRICT ৳10 SEND MONEY FROM SAME ACCOUNT NUMBER) ====================
+        function selectPaymentGateway(gateway) {
+            selectedGateway = gateway;
+            document.getElementById('selectedGatewayLabel').textContent = gateway;
+            const bkashBtn = document.getElementById('payMethodBkash');
+            const nagadBtn = document.getElementById('payMethodNagad');
+
+            if (gateway === 'bKash') {
+                bkashBtn.className = 'flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border-2 border-pink-600 bg-pink-50 text-pink-700 font-bold text-[14px] transition';
+                nagadBtn.className = 'flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border border-gray-300 bg-white text-gray-700 font-bold text-[14px] hover:bg-orange-50 transition';
+            } else {
+                nagadBtn.className = 'flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border-2 border-orange-500 bg-orange-50 text-orange-700 font-bold text-[14px] transition';
+                bkashBtn.className = 'flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border border-gray-300 bg-white text-gray-700 font-bold text-[14px] hover:bg-pink-50 transition';
+            }
+        }
+
+        function validateTxTypeSelection(sel) {
+            if (sel.value !== 'Send Money') {
+                showToast('Only Send Money (৳10) to 01951338562 is accepted!');
+            }
+        }
+
+        function copyPaymentNumber() {
+            navigator.clipboard?.writeText('01951338562');
+            showToast('Copied 01951338562 — Send Money ৳10');
+        }
+
+        function validateRealTrxId(trxId) {
+            const cleaned = (trxId || '').trim().toUpperCase();
+            if (!/^[A-Z0-9]{10}$/.test(cleaned)) {
+                return { valid: false, msg: 'Transaction ID must be exactly 10 alphanumeric characters (A–Z and 0–9).' };
+            }
+            if (!/[A-Z]/.test(cleaned) || !/[0-9]/.test(cleaned)) {
+                return { valid: false, msg: 'Fake TrxID blocked! Real bKash/Nagad TrxID contains both letters and numbers.' };
+            }
+            if (/^(.)\1{4,}/.test(cleaned) || /(12345|54321|ABCDE|QWERTY|TEST|FAKE|DEMO)/.test(cleaned)) {
+                return { valid: false, msg: 'Fake or dummy Transaction ID detected and blocked.' };
+            }
+            if (usedTrxIds.includes(cleaned)) {
+                return { valid: false, msg: 'This Transaction ID has already been used! Send a new ৳10 Send Money transaction.' };
+            }
+            return { valid: true, cleaned };
+        }
+
+        async function verifyAutoPaymentForPin(e) {
+            e.preventDefault();
+            const errBox = document.getElementById('forgotPinErrorBox');
+            errBox.classList.add('hidden');
+
+            const accId = document.getElementById('fpAccountIdentifier').value.trim();
+            const senderRaw = document.getElementById('fpSenderNumber').value;
+            const txType = document.getElementById('fpTxType').value;
+            const trxRaw = document.getElementById('fpTrxId').value;
+            const amount = Number(document.getElementById('fpPaidAmount').value);
+
+            await syncFromSupabase();
+
+            const normalizedAccPhone = normalizeBDPhone(accId);
+            const user = users.find(u => u.gmail.toLowerCase() === accId.toLowerCase() || u.phone === normalizedAccPhone);
+            if (!user) {
+                return showBoxError(errBox, 'Account not found! Enter your registered Handbook Gmail or phone number.');
+            }
+
+            const senderCheck = validateRealBDPhone(senderRaw);
+            if (!senderCheck.valid) {
+                return showBoxError(errBox, senderCheck.msg);
+            }
+
+            if (senderCheck.normalized !== user.phone) {
+                return showBoxError(errBox, `Number Mismatch! You must Send Money from your registered Handbook phone (${user.phone}), not ${senderCheck.normalized}.`);
+            }
+
+            if (txType !== 'Send Money') {
+                return showBoxError(errBox, 'Invalid Transaction Type! Only "Send Money" to 01951338562 is accepted.');
+            }
+
+            if (amount !== 10) {
+                return showBoxError(errBox, 'Exact ৳10 Send Money is required.');
+            }
+
+            const trxCheck = validateRealTrxId(trxRaw);
+            if (!trxCheck.valid) {
+                return showBoxError(errBox, trxCheck.msg);
+            }
+
+            const txRecord = {
+                trx_id: trxCheck.cleaned,
+                user_id: user.id,
+                gateway: selectedGateway,
+                sender_phone: senderCheck.normalized,
+                receiver_phone: '01951338562',
+                amount: 10,
+                tx_type: 'Send Money',
+                verified_at: Date.now()
+            };
+
+            await saveTransactionToDB(txRecord);
+
+            verifiedPinResetUserId = user.id;
+            document.getElementById('forgotPinStep1').classList.add('hidden');
+            document.getElementById('forgotPinStep2').classList.remove('hidden');
+            document.getElementById('verifiedPaymentSummary').textContent = `${selectedGateway} Send Money ৳10 from ${senderCheck.normalized} (TrxID: ${trxCheck.cleaned}) verified for ${user.name}.`;
+            showToast('৳10 Send Money verified! Set your new 6-Digit PIN.');
+        }
+
+        async function completeNewPinReset(e) {
+            e.preventDefault();
+            const errBox = document.getElementById('newPinErrorBox');
+            errBox.classList.add('hidden');
+
+            const newPin = document.getElementById('resetNewPin').value.trim();
+            const confirmPin = document.getElementById('resetNewPinConfirm').value.trim();
+
+            const pinCheck = validateSecurityPin(newPin);
+            if (!pinCheck.valid) return showBoxError(errBox, pinCheck.msg);
+
+            if (newPin !== confirmPin) {
+                return showBoxError(errBox, 'New PIN and Confirm PIN do not match.');
+            }
+
+            const user = users.find(u => u.id === verifiedPinResetUserId);
+            if (!user) return showBoxError(errBox, 'Session expired. Please verify again.');
+
+            user.pin = newPin;
+            await saveUserToDB(user);
+
+            if (currentUser && currentUser.id === user.id) {
+                currentUser = user;
+                localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+            }
+
+            closeForgotPinModal();
+            showToast('Your 6-Digit Security PIN has been updated!');
+        }
+
+        // ==================== PIN-PROTECTED LOGOUT & DEVICE KICK ====================
+        function requestPinProtectedLogout() {
+            closeAllDropdowns();
+            pendingPinAction = { type: 'logout' };
+            document.getElementById('pinActionTitle').textContent = 'Confirm Log Out';
+            document.getElementById('pinActionDesc').textContent = 'Enter your 6-Digit Security PIN to log out of Handbook.';
+            document.getElementById('pinActionSubmitBtn').textContent = 'Log Out Now';
+            document.getElementById('pinActionError').classList.add('hidden');
+            document.getElementById('pinActionInput').value = '';
+            document.getElementById('pinActionModal').classList.remove('hidden');
+            document.getElementById('pinActionInput').focus();
+        }
+
+        function openDeviceManagerModal() {
+            renderActiveDevices();
+            document.getElementById('deviceManagerModal').classList.remove('hidden');
+        }
+        function closeDeviceManagerModal() {
+            document.getElementById('deviceManagerModal').classList.add('hidden');
+        }
+
+        function renderActiveDevices() {
+            const list = document.getElementById('activeDevicesList');
+            const currentSessionId = localStorage.getItem('handbook_device_session_id');
+            const devices = (currentUser && currentUser.devices) ? currentUser.devices : [];
+
+            if (devices.length === 0) {
+                list.innerHTML = '<p class="text-sm text-center text-gray-500 py-4">No active sessions found.</p>';
+                return;
+            }
+
+            list.innerHTML = devices.map(dev => {
+                const isThisDevice = dev.id === currentSessionId;
+                return `
+                    <div class="flex items-center justify-between p-2.5 rounded-lg border ${isThisDevice ? 'border-blue-200 bg-blue-50/50' : 'border-gray-200'}">
+                        <div class="flex items-center gap-3">
+                            <div class="w-9 h-9 rounded-full bg-blue-100 text-[#0866ff] flex items-center justify-center">
+                                <i class="fa-solid fa-desktop"></i>
+                            </div>
+                            <div>
+                                <p class="text-[13px] font-bold text-[#050505]">${escapeHTML(dev.name)} ${isThisDevice ? '<span class="text-[11px] text-emerald-600 font-semibold">(This Device)</span>' : ''}</p>
+                                <p class="text-[11px] text-[#65676b]">${escapeHTML(dev.location)} · ${escapeHTML(dev.time)}</p>
+                            </div>
+                        </div>
+                        ${!isThisDevice ? `<button onclick="requestKickSingleDevice('${dev.id}')" class="text-xs font-semibold text-red-600 hover:bg-red-50 px-2.5 py-1 rounded-md border border-red-200">Kick</button>` : ''}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function requestKickSingleDevice(deviceId) {
+            pendingPinAction = { type: 'kickSingle', deviceId };
+            document.getElementById('pinActionTitle').textContent = 'Kick Device';
+            document.getElementById('pinActionDesc').textContent = 'Enter your 6-Digit Security PIN to remove this device session.';
+            document.getElementById('pinActionSubmitBtn').textContent = 'Kick Device';
+            document.getElementById('pinActionError').classList.add('hidden');
+            document.getElementById('pinActionInput').value = '';
+            document.getElementById('pinActionModal').classList.remove('hidden');
+        }
+
+        function requestKickAllOtherDevices() {
+            pendingPinAction = { type: 'kickAll' };
+            document.getElementById('pinActionTitle').textContent = 'Kick All Other Devices';
+            document.getElementById('pinActionDesc').textContent = 'Enter your 6-Digit Security PIN to log out all other devices.';
+            document.getElementById('pinActionSubmitBtn').textContent = 'Kick All Others';
+            document.getElementById('pinActionError').classList.add('hidden');
+            document.getElementById('pinActionInput').value = '';
+            document.getElementById('pinActionModal').classList.remove('hidden');
+        }
+
+        function closePinActionModal() {
+            document.getElementById('pinActionModal').classList.add('hidden');
+            pendingPinAction = null;
+        }
+
+        async function handlePinActionConfirm(e) {
+            e.preventDefault();
+            const errBox = document.getElementById('pinActionError');
+            errBox.classList.add('hidden');
+
+            const enteredPin = document.getElementById('pinActionInput').value.trim();
+            if (!currentUser || enteredPin !== currentUser.pin) {
+                return showBoxError(errBox, 'Wrong 6-Digit Security PIN!');
+            }
+
+            if (pendingPinAction?.type === 'logout') {
+                closePinActionModal();
+                currentUser = null;
+                localStorage.removeItem('handbook_current_user_v1');
+                checkAuthState();
+                showToast('Logged out safely');
+            } else if (pendingPinAction?.type === 'kickSingle') {
+                currentUser.devices = (currentUser.devices || []).filter(d => d.id !== pendingPinAction.deviceId);
+                await saveUserToDB(currentUser);
+                localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+                closePinActionModal();
+                renderActiveDevices();
+                updateUserUI();
+                showToast('Device kicked out');
+            } else if (pendingPinAction?.type === 'kickAll') {
+                const currentSessionId = localStorage.getItem('handbook_device_session_id');
+                currentUser.devices = (currentUser.devices || []).filter(d => d.id === currentSessionId);
+                await saveUserToDB(currentUser);
+                localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+                closePinActionModal();
+                renderActiveDevices();
+                updateUserUI();
+                showToast('All other devices kicked out');
+            }
+        }
+
+        // ==================== UI UPDATES & NAVIGATION ====================
+        function updateUserUI() {
+            if (!currentUser) return;
+            const firstName = currentUser.name.split(' ')[0];
+            document.getElementById('navUserAvatar').src = currentUser.avatar;
+            document.getElementById('menuUserAvatar').src = currentUser.avatar;
+            document.getElementById('menuUserName').textContent = currentUser.name;
+            document.getElementById('menuUserEmail').textContent = currentUser.gmail;
+            document.getElementById('menuUserPhone').textContent = currentUser.phone;
+            document.getElementById('sidebarUserAvatar').src = currentUser.avatar;
+            document.getElementById('sidebarUserName').textContent = currentUser.name;
+            document.getElementById('composerUserAvatar').src = currentUser.avatar;
+            document.getElementById('composerPromptBtn').textContent = `What's on your mind, ${firstName}?`;
+            document.getElementById('modalUserAvatar').src = currentUser.avatar;
+            document.getElementById('modalUserName').textContent = currentUser.name;
+            document.getElementById('deviceCountBadge').textContent = (currentUser.devices || []).length;
+        }
+
+        function toggleDropdown(id) {
+            const target = document.getElementById(id);
+            const wasHidden = target.classList.contains('hidden');
+            closeAllDropdowns();
+            if (wasHidden) target.classList.remove('hidden');
+        }
+
+        function closeAllDropdowns() {
+            ['notifDropdown', 'messengerDropdown', 'profileDropdown'].forEach(id => {
+                document.getElementById(id)?.classList.add('hidden');
+            });
+        }
+
+        function switchTab(btn, tab) {
+            activeTab = tab;
+            document.querySelectorAll('.nav-tab').forEach(el => {
+                el.classList.remove('active', 'text-[#0866ff]');
+                el.classList.add('text-[#65676b]');
+            });
+            if (btn) {
+                btn.classList.add('active', 'text-[#0866ff]');
+                btn.classList.remove('text-[#65676b]');
+            }
+
+            const mobHome = document.getElementById('mobileHomeTabBtn');
+            const mobFriends = document.getElementById('mobileFriendsTabBtn');
+            if (mobHome && mobFriends) {
+                if (tab === 'friends') {
+                    mobFriends.className = 'flex-1 py-2 rounded-lg text-xs font-bold bg-blue-50 text-[#0866ff] flex items-center justify-center gap-1.5';
+                    mobHome.className = 'flex-1 py-2 rounded-lg text-xs font-bold text-[#65676b] hover:bg-gray-100 flex items-center justify-center gap-1.5';
+                } else {
+                    mobHome.className = 'flex-1 py-2 rounded-lg text-xs font-bold bg-blue-50 text-[#0866ff] flex items-center justify-center gap-1.5';
+                    mobFriends.className = 'flex-1 py-2 rounded-lg text-xs font-bold text-[#65676b] hover:bg-gray-100 flex items-center justify-center gap-1.5';
+                }
+            }
+
+            const q = document.getElementById('searchInput')?.value.trim().toLowerCase() || '';
+            const peoplePanel = document.getElementById('peopleAndFriendsSection');
+            const storiesWrap = document.getElementById('storiesWrapper');
+            const composerWrap = document.getElementById('composerWrapper');
+
+            if (tab === 'friends') {
+                peoplePanel.classList.remove('hidden');
+                storiesWrap.classList.add('hidden');
+                composerWrap.classList.add('hidden');
+                renderPeopleAndFriendsPanel(q);
+            } else {
+                storiesWrap.classList.remove('hidden');
+                composerWrap.classList.remove('hidden');
+                if (q) {
+                    peoplePanel.classList.remove('hidden');
+                    renderPeopleAndFriendsPanel(q);
+                } else {
+                    peoplePanel.classList.add('hidden');
+                }
+            }
+            renderFeed(q);
+        }
+
+        function openFriendsTabFromSidebar(e) {
+            if (e) e.preventDefault();
+            switchTab(document.getElementById('navFriendsBtn'), 'friends');
+        }
+
+        function resetFeed(e) {
+            if (e) e.preventDefault();
+            const searchEl = document.getElementById('searchInput');
+            if (searchEl) searchEl.value = '';
+            document.getElementById('clearSearchBtn')?.classList.add('hidden');
+            switchTab(document.getElementById('navHomeBtn'), 'home');
+        }
+
+        function handleSearch(rawQuery) {
+            const q = (rawQuery || '').trim().toLowerCase();
+            const clearBtn = document.getElementById('clearSearchBtn');
+            if (clearBtn) clearBtn.classList.toggle('hidden', !q);
+
+            const peoplePanel = document.getElementById('peopleAndFriendsSection');
+            if (q || activeTab === 'friends') {
+                peoplePanel.classList.remove('hidden');
+                renderPeopleAndFriendsPanel(q);
+            } else {
+                peoplePanel.classList.add('hidden');
+            }
+            renderFeed(q);
+        }
+
+        // ==================== FRIEND REQUEST SEND / ACCEPT / CANCEL / UNFRIEND ====================
+        function getFriendshipStatus(targetUserId) {
+            if (!currentUser) return 'none';
+            const friends = currentUser.friends || [];
+            const sent = currentUser.friendRequestsSent || [];
+            const received = currentUser.friendRequestsReceived || [];
+
+            if (friends.includes(targetUserId)) return 'friends';
+            if (received.includes(targetUserId)) return 'received';
+            if (sent.includes(targetUserId)) return 'sent';
+            return 'none';
+        }
+
+        function updateFriendBadges() {
+            if (!currentUser) return;
+            const reqCount = (currentUser.friendRequestsReceived || []).length;
+            ['friendReqBadge', 'sidebarFriendReqBadge', 'mobileFriendReqBadge'].forEach(id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.textContent = reqCount;
+                el.classList.toggle('hidden', reqCount === 0);
+            });
+        }
+
+        async function sendFriendRequest(targetUserId) {
+            if (!currentUser || targetUserId === currentUser.id) return;
+            await syncFromSupabase();
+            const me = users.find(u => u.id === currentUser.id);
+            const target = users.find(u => u.id === targetUserId);
+            if (!me || !target) return;
+
+            me.friends = me.friends || [];
+            me.friendRequestsSent = me.friendRequestsSent || [];
+            me.friendRequestsReceived = me.friendRequestsReceived || [];
+            target.friends = target.friends || [];
+            target.friendRequestsSent = target.friendRequestsSent || [];
+            target.friendRequestsReceived = target.friendRequestsReceived || [];
+
+            if (me.friends.includes(target.id)) return showToast('You are already friends!');
+            if (me.friendRequestsReceived.includes(target.id)) {
+                return acceptFriendRequest(target.id);
+            }
+            if (!me.friendRequestsSent.includes(target.id)) me.friendRequestsSent.push(target.id);
+            if (!target.friendRequestsReceived.includes(me.id)) target.friendRequestsReceived.push(me.id);
+
+            await Promise.all([saveUserToDB(me), saveUserToDB(target)]);
+            currentUser = me;
+            localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+            refreshFriendshipViews();
+            showToast(`Friend request sent to ${target.name}!`);
+        }
+
+        async function cancelFriendRequest(targetUserId) {
+            if (!currentUser) return;
+            await syncFromSupabase();
+            const me = users.find(u => u.id === currentUser.id);
+            const target = users.find(u => u.id === targetUserId);
+            if (!me || !target) return;
+
+            me.friendRequestsSent = (me.friendRequestsSent || []).filter(id => id !== target.id);
+            target.friendRequestsReceived = (target.friendRequestsReceived || []).filter(id => id !== me.id);
+
+            await Promise.all([saveUserToDB(me), saveUserToDB(target)]);
+            currentUser = me;
+            localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+            refreshFriendshipViews();
+            showToast('Friend request cancelled');
+        }
+
+        async function acceptFriendRequest(senderUserId) {
+            if (!currentUser) return;
+            await syncFromSupabase();
+            const me = users.find(u => u.id === currentUser.id);
+            const sender = users.find(u => u.id === senderUserId);
+            if (!me || !sender) return;
+
+            me.friendRequestsReceived = (me.friendRequestsReceived || []).filter(id => id !== sender.id);
+            me.friendRequestsSent = (me.friendRequestsSent || []).filter(id => id !== sender.id);
+            sender.friendRequestsSent = (sender.friendRequestsSent || []).filter(id => id !== me.id);
+            sender.friendRequestsReceived = (sender.friendRequestsReceived || []).filter(id => id !== me.id);
+
+            me.friends = me.friends || [];
+            sender.friends = sender.friends || [];
+            if (!me.friends.includes(sender.id)) me.friends.push(sender.id);
+            if (!sender.friends.includes(me.id)) sender.friends.push(me.id);
+
+            await Promise.all([saveUserToDB(me), saveUserToDB(sender)]);
+            currentUser = me;
+            localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+            refreshFriendshipViews();
+            showToast(`You and ${sender.name} are now friends!`);
+        }
+
+        async function declineFriendRequest(senderUserId) {
+            if (!currentUser) return;
+            await syncFromSupabase();
+            const me = users.find(u => u.id === currentUser.id);
+            const sender = users.find(u => u.id === senderUserId);
+            if (!me || !sender) return;
+
+            me.friendRequestsReceived = (me.friendRequestsReceived || []).filter(id => id !== sender.id);
+            sender.friendRequestsSent = (sender.friendRequestsSent || []).filter(id => id !== me.id);
+
+            await Promise.all([saveUserToDB(me), saveUserToDB(sender)]);
+            currentUser = me;
+            localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+            refreshFriendshipViews();
+            showToast('Friend request removed');
+        }
+
+        async function unfriendUser(friendUserId) {
+            if (!currentUser) return;
+            await syncFromSupabase();
+            const me = users.find(u => u.id === currentUser.id);
+            const friend = users.find(u => u.id === friendUserId);
+            if (!me || !friend) return;
+
+            me.friends = (me.friends || []).filter(id => id !== friend.id);
+            friend.friends = (friend.friends || []).filter(id => id !== me.id);
+
+            await Promise.all([saveUserToDB(me), saveUserToDB(friend)]);
+            currentUser = me;
+            localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+            refreshFriendshipViews();
+            showToast(`Removed ${friend.name} from friends`);
+        }
+
+        function refreshFriendshipViews() {
+            updateFriendBadges();
+            renderContacts();
+            const q = document.getElementById('searchInput')?.value.trim().toLowerCase() || '';
+            if (activeTab === 'friends' || q) {
+                renderPeopleAndFriendsPanel(q);
+            }
+            renderFeed(q);
+        }
+
+        function renderFriendActionButtons(memberId) {
+            const status = getFriendshipStatus(memberId);
+            if (status === 'friends') {
+                return `
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="openChatWith('${memberId}')" class="bg-[#0866ff] hover:bg-[#0055e5] text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition">
+                            <i class="fa-brands fa-facebook-messenger mr-1"></i>Message
+                        </button>
+                        <button onclick="unfriendUser('${memberId}')" class="bg-[#e4e6eb] hover:bg-red-100 hover:text-red-600 text-[#050505] text-xs font-semibold px-2.5 py-1.5 rounded-lg transition" title="Unfriend">
+                            <i class="fa-solid fa-user-check"></i> Friends
+                        </button>
+                    </div>
+                `;
+            }
+            if (status === 'received') {
+                return `
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="acceptFriendRequest('${memberId}')" class="bg-[#0866ff] hover:bg-[#0055e5] text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition">
+                            Confirm
+                        </button>
+                        <button onclick="declineFriendRequest('${memberId}')" class="bg-[#e4e6eb] hover:bg-[#d8dadf] text-[#050505] text-xs font-semibold px-2.5 py-1.5 rounded-lg transition">
+                            Delete
+                        </button>
+                    </div>
+                `;
+            }
+            if (status === 'sent') {
+                return `
+                    <button onclick="cancelFriendRequest('${memberId}')" class="bg-[#e4e6eb] hover:bg-red-50 hover:text-red-600 text-[#050505] text-xs font-semibold px-3 py-1.5 rounded-lg transition">
+                        <i class="fa-solid fa-clock mr-1"></i>Cancel Request
+                    </button>
+                `;
+            }
+            return `
+                <button onclick="sendFriendRequest('${memberId}')" class="bg-blue-50 hover:bg-[#0866ff] text-[#0866ff] hover:text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition border border-blue-200">
+                    <i class="fa-solid fa-user-plus mr-1"></i>Add Friend
+                </button>
+            `;
+        }
+
+        function renderPeopleAndFriendsPanel(searchQuery = '') {
+            const panel = document.getElementById('peopleAndFriendsSection');
+            if (!panel || !currentUser) return;
+
+            const otherUsers = users.filter(u => u.id !== currentUser.id);
+            const receivedIds = currentUser.friendRequestsReceived || [];
+            const friendIds = currentUser.friends || [];
+
+            if (searchQuery) {
+                const matchedPeople = otherUsers.filter(u =>
+                    (u.name || '').toLowerCase().includes(searchQuery) ||
+                    (u.gmail || '').toLowerCase().includes(searchQuery) ||
+                    (u.phone || '').includes(searchQuery)
+                );
+
+                panel.innerHTML = `
+                    <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-200/70">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="font-bold text-[16px] text-[#050505]">
+                                <i class="fa-solid fa-magnifying-glass text-[#0866ff] mr-1.5"></i>People matching "${escapeHTML(searchQuery)}" (${matchedPeople.length})
+                            </h3>
+                            <button onclick="resetFeed()" class="text-xs text-[#0866ff] hover:underline font-semibold">Clear Search</button>
+                        </div>
+                        ${matchedPeople.length === 0 ? `
+                            <p class="text-sm text-[#65676b] py-3 text-center">No registered member found with that name, Gmail, or phone number.</p>
+                        ` : `
+                            <div class="space-y-2.5">
+                                ${matchedPeople.map(m => `
+                                    <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#f8f9fa] border border-gray-200/70">
+                                        <div class="flex items-center gap-3 min-w-0">
+                                            <img src="${m.avatar}" class="w-11 h-11 rounded-full object-cover shrink-0">
+                                            <div class="min-w-0">
+                                                <p class="font-bold text-[14px] text-[#050505] truncate">${escapeHTML(m.name)}</p>
+                                                <p class="text-xs text-[#65676b] truncate">${escapeHTML(m.gmail)}</p>
+                                            </div>
+                                        </div>
+                                        <div class="shrink-0">${renderFriendActionButtons(m.id)}</div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        `}
+                    </div>
+                `;
+                return;
+            }
+
+            // Friends & Requests Tab View
+            const incomingUsers = otherUsers.filter(u => receivedIds.includes(u.id));
+            const myFriendUsers = otherUsers.filter(u => friendIds.includes(u.id));
+            const suggestedUsers = otherUsers.filter(u => !receivedIds.includes(u.id) && !friendIds.includes(u.id));
+
+            panel.innerHTML = `
+                <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-200/70">
+                    <h3 class="font-bold text-[17px] text-[#050505] mb-3">
+                        Incoming Friend Requests <span class="text-sm font-semibold text-[#0866ff]">(${incomingUsers.length})</span>
+                    </h3>
+                    ${incomingUsers.length === 0 ? `
+                        <p class="text-xs text-[#65676b] py-2">No pending friend requests right now.</p>
+                    ` : `
+                        <div class="space-y-2.5">
+                            ${incomingUsers.map(m => `
+                                <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-blue-50/50 border border-blue-200">
+                                    <div class="flex items-center gap-3 min-w-0">
+                                        <img src="${m.avatar}" class="w-11 h-11 rounded-full object-cover shrink-0">
+                                        <div class="min-w-0">
+                                            <p class="font-bold text-[14px] text-[#050505] truncate">${escapeHTML(m.name)}</p>
+                                            <p class="text-xs text-[#65676b] truncate">${escapeHTML(m.gmail)}</p>
+                                        </div>
+                                    </div>
+                                    <div class="shrink-0">${renderFriendActionButtons(m.id)}</div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    `}
+                </div>
+
+                <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-200/70">
+                    <h3 class="font-bold text-[17px] text-[#050505] mb-3">
+                        Your Friends <span class="text-sm font-semibold text-emerald-600">(${myFriendUsers.length})</span>
+                    </h3>
+                    ${myFriendUsers.length === 0 ? `
+                        <p class="text-xs text-[#65676b] py-2">You haven't added any friends yet. Send a friend request below!</p>
+                    ` : `
+                        <div class="space-y-2.5">
+                            ${myFriendUsers.map(m => `
+                                <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#f8f9fa] border border-gray-200/70">
+                                    <div class="flex items-center gap-3 min-w-0">
+                                        <img src="${m.avatar}" class="w-11 h-11 rounded-full object-cover shrink-0">
+                                        <div class="min-w-0">
+                                            <p class="font-bold text-[14px] text-[#050505] truncate">${escapeHTML(m.name)}</p>
+                                            <p class="text-xs text-emerald-700 font-medium truncate">Connected Friend</p>
+                                        </div>
+                                    </div>
+                                    <div class="shrink-0">${renderFriendActionButtons(m.id)}</div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    `}
+                </div>
+
+                <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-200/70">
+                    <h3 class="font-bold text-[17px] text-[#050505] mb-3">
+                        People You May Know <span class="text-sm font-normal text-[#65676b]">(${suggestedUsers.length})</span>
+                    </h3>
+                    ${suggestedUsers.length === 0 ? `
+                        <p class="text-xs text-[#65676b] py-2">No more registered members to show.</p>
+                    ` : `
+                        <div class="space-y-2.5">
+                            ${suggestedUsers.map(m => `
+                                <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#f8f9fa] border border-gray-200/70">
+                                    <div class="flex items-center gap-3 min-w-0">
+                                        <img src="${m.avatar}" class="w-11 h-11 rounded-full object-cover shrink-0">
+                                        <div class="min-w-0">
+                                            <p class="font-bold text-[14px] text-[#050505] truncate">${escapeHTML(m.name)}</p>
+                                            <p class="text-xs text-[#65676b] truncate">${escapeHTML(m.gmail)}</p>
+                                        </div>
+                                    </div>
+                                    <div class="shrink-0">${renderFriendActionButtons(m.id)}</div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    `}
+                </div>
+            `;
+        }
+
+        function resetFeed(e) {
+            if (e) e.preventDefault();
+            activeTab = 'home';
+            document.getElementById('searchInput').value = '';
+            renderFeed();
+        }
+
+        function handleSearch(query) {
+            renderFeed(query.trim().toLowerCase());
+        }
+
+        // ==================== STORIES ====================
+        function renderStories() {
+            const container = document.getElementById('storiesContainer');
+            if (!container || !currentUser) return;
+
+            const createCard = `
+                <div onclick="openCreateStoryModal()" class="w-28 sm:w-32 h-48 rounded-xl bg-white shadow-xs border border-gray-200 overflow-hidden shrink-0 cursor-pointer group flex flex-col">
+                    <div class="h-32 overflow-hidden relative">
+                        <img src="${currentUser.avatar}" class="w-full h-full object-cover group-hover:scale-105 transition">
+                    </div>
+                    <div class="flex-1 relative flex flex-col items-center justify-end pb-2.5 px-1 bg-white">
+                        <div class="w-9 h-9 rounded-full bg-[#0866ff] border-4 border-white text-white flex items-center justify-center absolute -top-4 shadow-sm">
+                            <i class="fa-solid fa-plus text-sm"></i>
+                        </div>
+                        <span class="text-xs font-semibold text-[#050505] text-center">Create story</span>
+                    </div>
+                </div>
+            `;
+
+            const storyCards = stories.map((s, idx) => `
+                <div onclick="viewStory(${idx})" class="w-28 sm:w-32 h-48 rounded-xl overflow-hidden shrink-0 relative cursor-pointer group shadow-xs border border-gray-200">
+                    <img src="${s.image}" class="w-full h-full object-cover group-hover:scale-105 transition">
+                    <div class="absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-black/70"></div>
+                    <img src="${s.authorAvatar}" class="w-9 h-9 rounded-full border-3 border-[#0866ff] object-cover absolute top-2.5 left-2.5">
+                    <p class="absolute bottom-2.5 left-2.5 right-2.5 text-white text-xs font-semibold leading-tight line-clamp-2 drop-shadow">${escapeHTML(s.authorName)}</p>
+                </div>
+            `).join('');
+
+            container.innerHTML = createCard + storyCards;
+        }
+
+        function openCreateStoryModal() {
+            document.getElementById('createStoryModal').classList.remove('hidden');
+        }
+        function closeCreateStoryModal() {
+            document.getElementById('createStoryModal').classList.add('hidden');
+        }
+
+        async function publishStory(e) {
+            e.preventDefault();
+            const image = document.getElementById('storyImageUrlInput').value.trim();
+            const caption = document.getElementById('storyCaptionInput').value.trim();
+            if (!image || !currentUser) return;
+
+            const newStory = {
+                id: 'sty_' + Date.now(),
+                authorId: currentUser.id,
+                authorName: currentUser.name,
+                authorAvatar: currentUser.avatar,
+                image,
+                caption,
+                createdAt: Date.now()
+            };
+
+            await saveStoryToDB(newStory);
+            document.getElementById('storyImageUrlInput').value = '';
+            document.getElementById('storyCaptionInput').value = '';
+            closeCreateStoryModal();
+            renderStories();
+            showToast('Story shared!');
+        }
+
+        function viewStory(index) {
+            const s = stories[index];
+            if (!s) return;
+            document.getElementById('storyModalAvatar').src = s.authorAvatar;
+            document.getElementById('storyModalName').textContent = s.authorName;
+            document.getElementById('storyModalTime').textContent = timeAgo(s.createdAt);
+            document.getElementById('storyModalImage').src = s.image;
+            const capEl = document.getElementById('storyModalCaption');
+            capEl.textContent = s.caption || '';
+            capEl.classList.toggle('hidden', !s.caption);
+
+            document.getElementById('storyViewerModal').classList.remove('hidden');
+            const bar = document.getElementById('storyProgressBar');
+            bar.style.width = '0%';
+            clearInterval(storyTimer);
+            let pct = 0;
+            storyTimer = setInterval(() => {
+                pct += 2;
+                bar.style.width = pct + '%';
+                if (pct >= 100) closeStoryModal();
+            }, 100);
+        }
+
+        function closeStoryModal() {
+            clearInterval(storyTimer);
+            document.getElementById('storyViewerModal').classList.add('hidden');
+        }
+
+        // ==================== CREATE & RENDER POSTS ====================
+        function openCreatePostModal(mode = '') {
+            currentFeeling = '';
+            document.getElementById('selectedFeelingBadge').textContent = '';
+            document.getElementById('imageInputSection').classList.toggle('hidden', mode !== 'photo');
+            document.getElementById('feelingInputSection').classList.toggle('hidden', mode !== 'feeling');
+            document.getElementById('createPostModal').classList.remove('hidden');
+        }
+        function closeCreatePostModal() {
+            document.getElementById('createPostModal').classList.add('hidden');
+        }
+
+        function toggleImageInput() {
+            document.getElementById('imageInputSection').classList.toggle('hidden');
+        }
+        function toggleFeelingInput() {
+            document.getElementById('feelingInputSection').classList.toggle('hidden');
+        }
+        function setFeeling(feelingText) {
+            currentFeeling = feelingText;
+            document.getElementById('selectedFeelingBadge').textContent = ` is ${feelingText}`;
+            document.getElementById('feelingInputSection').classList.add('hidden');
+        }
+
+        function handleLocalImageUpload(event, targetInputId) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                document.getElementById(targetInputId).value = reader.result;
+                showToast('Photo attached');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        async function publishPost() {
+            if (!currentUser) return;
+            const text = document.getElementById('postTextInput').value.trim();
+            const image = document.getElementById('postImageUrlInput').value.trim();
+            const privacy = document.getElementById('postPrivacy').value;
+
+            if (!text && !image) {
+                showToast('Write something or add a photo first');
+                return;
+            }
+
+            const newPost = {
+                id: 'pst_' + Date.now(),
+                authorId: currentUser.id,
+                authorName: currentUser.name,
+                authorAvatar: currentUser.avatar,
+                text,
+                image,
+                privacy,
+                feeling: currentFeeling,
+                reactions: {},
+                userReactions: {},
+                comments: [],
+                shares: 0,
+                createdAt: Date.now()
+            };
+
+            await savePostToDB(newPost);
+            document.getElementById('postTextInput').value = '';
+            document.getElementById('postImageUrlInput').value = '';
+            currentFeeling = '';
+            closeCreatePostModal();
+            renderFeed();
+            showToast('Post published!');
+        }
+
+        function renderFeed(searchQuery = '') {
+            const container = document.getElementById('feedContainer');
+            if (!container || !currentUser) return;
+
+            if (activeTab === 'friends' && !searchQuery) {
+                container.innerHTML = '';
+                return;
+            }
+
+            let filtered = posts.filter(p => {
+                if (p.privacy === 'Only me' && p.authorId !== currentUser.id) return false;
+                if (p.privacy === 'Friends' && p.authorId !== currentUser.id && !(currentUser.friends || []).includes(p.authorId)) return false;
+                if (searchQuery) {
+                    return (p.text || '').toLowerCase().includes(searchQuery) ||
+                           (p.authorName || '').toLowerCase().includes(searchQuery);
+                }
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="bg-white rounded-xl shadow-sm p-8 text-center border border-gray-200/70">
+                        <div class="w-14 h-14 rounded-full bg-blue-50 text-[#0866ff] flex items-center justify-center mx-auto mb-3 text-2xl">
+                            <i class="fa-regular fa-newspaper"></i>
+                        </div>
+                        <h3 class="font-bold text-lg text-[#050505]">No Posts Yet</h3>
+                        <p class="text-sm text-[#65676b] mt-1">Share your first real post with friends on Handbook!</p>
+                        <button onclick="openCreatePostModal()" class="mt-4 bg-[#0866ff] hover:bg-[#0055e5] text-white font-semibold px-5 py-2 rounded-lg text-sm transition">
+                            Create First Post
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = filtered.map(post => {
+                const userReactions = post.userReactions || {};
+                const myReactionKey = userReactions[currentUser.id];
+                const myReaction = myReactionKey ? REACTIONS[myReactionKey] : null;
+
+                const counts = {};
+                Object.values(userReactions).forEach(rKey => {
+                    counts[rKey] = (counts[rKey] || 0) + 1;
+                });
+                const totalReactions = Object.values(counts).reduce((a, b) => a + b, 0);
+                const topIcons = Object.entries(counts)
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 3)
+                    .map(([k]) => `<span class="text-sm -ml-1 first:ml-0 bg-white rounded-full">${REACTIONS[k]?.emoji || '👍'}</span>`)
+                    .join('');
+
+                const commentsHtml = (post.comments || []).map(c => `
+                    <div class="flex items-start gap-2 pt-2">
+                        <img src="${c.authorAvatar}" class="w-8 h-8 rounded-full object-cover shrink-0">
+                        <div class="bg-[#f0f2f5] rounded-2xl px-3 py-2 max-w-[85%]">
+                            <p class="font-semibold text-xs text-[#050505]">${escapeHTML(c.authorName)}</p>
+                            <p class="text-[13px] text-[#050505] break-words">${escapeHTML(c.text)}</p>
+                        </div>
+                    </div>
+                `).join('');
+
+                return `
+                    <article class="bg-white rounded-xl shadow-sm border border-gray-200/70 overflow-visible">
+                        <div class="p-3.5 pb-2 flex items-center justify-between">
+                            <div class="flex items-center gap-2.5">
+                                <img src="${post.authorAvatar}" class="w-10 h-10 rounded-full object-cover">
+                                <div>
+                                    <p class="font-semibold text-[15px] text-[#050505] leading-snug">
+                                        ${escapeHTML(post.authorName)}
+                                        ${post.feeling ? `<span class="font-normal text-[#65676b]">is ${escapeHTML(post.feeling)}</span>` : ''}
+                                    </p>
+                                    <p class="text-xs text-[#65676b] flex items-center gap-1">
+                                        <span>${timeAgo(post.createdAt)}</span> · <span>${escapeHTML(post.privacy || 'Public')}</span>
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        ${post.text ? `<div class="px-3.5 pb-3 text-[15px] text-[#050505] whitespace-pre-line break-words">${escapeHTML(post.text)}</div>` : ''}
+                        ${post.image ? `<div class="bg-black/5 max-h-[500px] overflow-hidden flex items-center justify-center"><img src="${post.image}" class="w-full object-cover max-h-[500px]"></div>` : ''}
+
+                        <div class="px-3.5 py-2 flex items-center justify-between text-xs text-[#65676b] border-b border-gray-100">
+                            <button onclick="openReactionBreakdownModal('${post.id}')" class="flex items-center gap-1.5 hover:underline">
+                                ${totalReactions > 0 ? `<span class="flex items-center">${topIcons}</span><span>${totalReactions}</span>` : '<span>Be the first to react</span>'}
+                            </button>
+                            <div class="flex items-center gap-3">
+                                <span>${(post.comments || []).length} comments</span>
+                                <span>${post.shares || 0} shares</span>
+                            </div>
+                        </div>
+
+                        <div class="px-2 py-1 grid grid-cols-3 gap-1 border-b border-gray-100 relative">
+                            <div class="reaction-wrapper relative" onmouseenter="openReactionDock('${post.id}')" onmouseleave="scheduleCloseReactionDock('${post.id}')">
+                                <div id="dock_${post.id}" class="reaction-dock absolute bottom-full left-0 mb-2 bg-white rounded-full shadow-xl border border-gray-200 px-2 py-1.5 flex items-center gap-1.5 z-30">
+                                    ${Object.entries(REACTIONS).map(([key, r]) => `
+                                        <button type="button" onclick="reactToPost('${post.id}', '${key}', event)" class="reaction-item text-2xl leading-none p-0.5 cursor-pointer">
+                                            <span class="reaction-tooltip absolute -top-7 left-1/2 -translate-x-1/2 bg-black/80 text-white text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap">${r.label}</span>
+                                            ${r.emoji}
+                                        </button>
+                                    `).join('')}
+                                </div>
+                                <button onclick="toggleDefaultLike('${post.id}', event)" class="w-full py-2 rounded-lg hover:bg-[#f0f2f5] flex items-center justify-center gap-2 font-semibold text-sm transition" style="color: ${myReaction ? myReaction.color : '#65676b'}">
+                                    <span class="text-base">${myReaction ? myReaction.emoji : '<i class="fa-regular fa-thumbs-up"></i>'}</span>
+                                    <span>${myReaction ? myReaction.label : 'Like'}</span>
+                                </button>
+                            </div>
+
+                            <button onclick="document.getElementById('commentInput_${post.id}').focus()" class="py-2 rounded-lg hover:bg-[#f0f2f5] flex items-center justify-center gap-2 text-[#65676b] font-semibold text-sm transition">
+                                <i class="fa-regular fa-comment"></i>
+                                <span>Comment</span>
+                            </button>
+
+                            <button onclick="sharePost('${post.id}')" class="py-2 rounded-lg hover:bg-[#f0f2f5] flex items-center justify-center gap-2 text-[#65676b] font-semibold text-sm transition">
+                                <i class="fa-solid fa-share"></i>
+                                <span>Share</span>
+                            </button>
+                        </div>
+
+                        <div class="p-3 pt-2 space-y-2">
+                            ${commentsHtml}
+                            <form onsubmit="addComment(event, '${post.id}')" class="flex items-center gap-2 pt-1">
+                                <img src="${currentUser.avatar}" class="w-8 h-8 rounded-full object-cover shrink-0">
+                                <div class="flex-1 flex items-center bg-[#f0f2f5] rounded-full px-3 py-1.5">
+                                    <input id="commentInput_${post.id}" type="text" placeholder="Write a comment..." class="bg-transparent border-none outline-none text-[13px] w-full">
+                                    <button type="submit" class="text-[#0866ff] hover:text-[#0055e5] pl-2">
+                                        <i class="fa-solid fa-paper-plane text-xs"></i>
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </article>
+                `;
+            }).join('');
+        }
+
+        const dockTimers = {};
+        function openReactionDock(postId) {
+            clearTimeout(dockTimers[postId]);
+            document.querySelectorAll('.reaction-dock.open').forEach(d => {
+                if (d.id !== `dock_${postId}`) d.classList.remove('open');
+            });
+            document.getElementById(`dock_${postId}`)?.classList.add('open');
+        }
+        function scheduleCloseReactionDock(postId) {
+            dockTimers[postId] = setTimeout(() => {
+                document.getElementById(`dock_${postId}`)?.classList.remove('open');
+            }, 260);
+        }
+
+        async function toggleDefaultLike(postId, e) {
+            const post = posts.find(p => p.id === postId);
+            if (!post || !currentUser) return;
+            post.userReactions = post.userReactions || {};
+            if (post.userReactions[currentUser.id]) {
+                delete post.userReactions[currentUser.id];
+            } else {
+                post.userReactions[currentUser.id] = 'like';
+                spawnReactionParticle('👍', e);
+            }
+            await savePostToDB(post);
+            renderFeed();
+        }
+
+        async function reactToPost(postId, reactionKey, e) {
+            const post = posts.find(p => p.id === postId);
+            if (!post || !currentUser) return;
+            post.userReactions = post.userReactions || {};
+            post.userReactions[currentUser.id] = reactionKey;
+            document.getElementById(`dock_${postId}`)?.classList.remove('open');
+            spawnReactionParticle(REACTIONS[reactionKey].emoji, e);
+            await savePostToDB(post);
+            renderFeed();
+        }
+
+        function spawnReactionParticle(emoji, e) {
+            if (!e) return;
+            const particle = document.createElement('span');
+            particle.className = 'floating-reaction-particle';
+            particle.textContent = emoji;
+            particle.style.left = (e.clientX - 10) + 'px';
+            particle.style.top = (e.clientY - 10) + 'px';
+            particle.style.setProperty('--tx', (Math.random() * 40 - 20) + 'px');
+            particle.style.setProperty('--ty', '-65px');
+            document.body.appendChild(particle);
+            setTimeout(() => particle.remove(), 750);
+        }
+
+        function openReactionBreakdownModal(postId) {
+            const post = posts.find(p => p.id === postId);
+            if (!post) return;
+            const entries = Object.entries(post.userReactions || {});
+            if (entries.length === 0) return;
+
+            document.getElementById('reactionModalTabs').innerHTML = `<span class="px-3 py-2 text-sm font-bold text-[#0866ff] border-b-2 border-[#0866ff]">All (${entries.length})</span>`;
+            document.getElementById('reactionModalList').innerHTML = entries.map(([uid, rKey]) => {
+                const u = users.find(usr => usr.id === uid) || { name: 'Handbook Member', avatar: currentUser.avatar };
+                return `
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2.5">
+                            <img src="${u.avatar}" class="w-9 h-9 rounded-full object-cover">
+                            <span class="font-semibold text-sm">${escapeHTML(u.name)}</span>
+                        </div>
+                        <span class="text-lg">${REACTIONS[rKey]?.emoji || '👍'}</span>
+                    </div>
+                `;
+            }).join('');
+            document.getElementById('reactionBreakdownModal').classList.remove('hidden');
+        }
+        function closeReactionBreakdownModal() {
+            document.getElementById('reactionBreakdownModal').classList.add('hidden');
+        }
+
+        async function addComment(e, postId) {
+            e.preventDefault();
+            const input = document.getElementById(`commentInput_${postId}`);
+            const text = input.value.trim();
+            if (!text || !currentUser) return;
+
+            const post = posts.find(p => p.id === postId);
+            if (!post) return;
+            post.comments = post.comments || [];
+            post.comments.push({
+                id: 'cmt_' + Date.now(),
+                authorId: currentUser.id,
+                authorName: currentUser.name,
+                authorAvatar: currentUser.avatar,
+                text,
+                createdAt: Date.now()
+            });
+
+            input.value = '';
+            await savePostToDB(post);
+            renderFeed();
+        }
+
+        async function sharePost(postId) {
+            const post = posts.find(p => p.id === postId);
+            if (!post) return;
+            post.shares = (post.shares || 0) + 1;
+            await savePostToDB(post);
+            renderFeed();
+            showToast('Post shared!');
+        }
+
+        // ==================== CONTACTS & REAL MEMBER CHAT ====================
+        function renderContacts() {
+            const contactsEl = document.getElementById('contactsList');
+            const chatDropEl = document.getElementById('chatMemberDropdownList');
+            const countLabel = document.getElementById('memberCountLabel');
+            if (!contactsEl || !currentUser) return;
+
+            const otherMembers = users.filter(u => u.id !== currentUser.id);
+            if (countLabel) countLabel.textContent = otherMembers.length;
+
+            if (otherMembers.length === 0) {
+                const emptyHtml = '<p class="text-xs text-[#65676b] px-2 py-4">No other registered members yet. Invite friends to sign up!</p>';
+                contactsEl.innerHTML = emptyHtml;
+                if (chatDropEl) chatDropEl.innerHTML = emptyHtml;
+                return;
+            }
+
+            contactsEl.innerHTML = otherMembers.map(m => {
+                const status = getFriendshipStatus(m.id);
+                let actionBtn = '';
+                if (status === 'friends') {
+                    actionBtn = `<button onclick="openChatWith('${m.id}')" class="text-[11px] font-semibold bg-blue-50 text-[#0866ff] hover:bg-[#0866ff] hover:text-white px-2.5 py-1 rounded-md transition">Chat</button>`;
+                } else if (status === 'received') {
+                    actionBtn = `
+                        <div class="flex items-center gap-1">
+                            <button onclick="acceptFriendRequest('${m.id}')" class="text-[11px] font-semibold bg-[#0866ff] text-white px-2 py-1 rounded-md">Confirm</button>
+                            <button onclick="declineFriendRequest('${m.id}')" class="text-[11px] font-semibold bg-gray-200 text-gray-700 px-1.5 py-1 rounded-md">✕</button>
+                        </div>
+                    `;
+                } else if (status === 'sent') {
+                    actionBtn = `<button onclick="cancelFriendRequest('${m.id}')" class="text-[11px] font-semibold bg-gray-200 text-gray-700 hover:bg-red-100 hover:text-red-600 px-2 py-1 rounded-md transition">Sent</button>`;
+                } else {
+                    actionBtn = `<button onclick="sendFriendRequest('${m.id}')" class="text-[11px] font-semibold bg-[#e4e6eb] hover:bg-[#0866ff] hover:text-white text-[#050505] px-2.5 py-1 rounded-md transition">Add</button>`;
+                }
+
+                return `
+                    <div class="flex items-center justify-between gap-2 px-2 py-2 rounded-lg hover:bg-[#e4e6eb]/70 transition">
+                        <button onclick="openChatWith('${m.id}')" class="flex items-center gap-2.5 min-w-0 flex-1 text-left">
+                            <div class="relative shrink-0">
+                                <img src="${m.avatar}" class="w-9 h-9 rounded-full object-cover">
+                                <span class="w-2.5 h-2.5 bg-green-500 rounded-full border-2 border-white absolute bottom-0 right-0"></span>
+                            </div>
+                            <div class="min-w-0">
+                                <span class="font-medium text-[14px] text-[#050505] truncate block">${escapeHTML(m.name)}</span>
+                                <span class="text-[11px] text-[#65676b] block">${status === 'friends' ? 'Friend' : status === 'received' ? 'Sent you a request' : 'Member'}</span>
+                            </div>
+                        </button>
+                        <div class="shrink-0">${actionBtn}</div>
+                    </div>
+                `;
+            }).join('');
+
+            if (chatDropEl) {
+                chatDropEl.innerHTML = otherMembers.map(m => `
+                    <button onclick="openChatWith('${m.id}'); closeAllDropdowns();" class="w-full flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-[#e4e6eb] transition text-left">
+                        <div class="relative shrink-0">
+                            <img src="${m.avatar}" class="w-9 h-9 rounded-full object-cover">
+                            <span class="w-2.5 h-2.5 bg-green-500 rounded-full border-2 border-white absolute bottom-0 right-0"></span>
+                        </div>
+                        <span class="font-medium text-[14px] text-[#050505] truncate">${escapeHTML(m.name)}</span>
+                    </button>
+                `).join('');
+            }
+        }
+
+        function openChatWith(userId) {
+            const target = users.find(u => u.id === userId);
+            if (!target) return;
+            activeChatUser = target;
+            document.getElementById('chatAvatar').src = target.avatar;
+            document.getElementById('chatName').textContent = target.name;
+            document.getElementById('chatBox').classList.remove('hidden');
+            renderChatMessages();
+        }
+
+        function closeChat() {
+            document.getElementById('chatBox').classList.add('hidden');
+            activeChatUser = null;
+        }
+
+        function renderChatMessages() {
+            if (!activeChatUser || !currentUser) return;
+            const threadKey = [currentUser.id, activeChatUser.id].sort().join('_');
+            const msgs = chatHistory[threadKey] || [];
+            const box = document.getElementById('chatMessages');
+
+            if (msgs.length === 0) {
+                box.innerHTML = `<p class="text-xs text-center text-[#65676b] pt-10">Say hello to ${escapeHTML(activeChatUser.name)}!</p>`;
+                return;
+            }
+
+            box.innerHTML = msgs.map(m => {
+                const isMine = m.senderId === currentUser.id;
+                return `
+                    <div class="flex ${isMine ? 'justify-end' : 'justify-start'}">
+                        <div class="${isMine ? 'bg-[#0866ff] text-white' : 'bg-[#f0f2f5] text-[#050505]'} px-3 py-1.5 rounded-2xl max-w-[78%] break-words">
+                            ${escapeHTML(m.text)}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            box.scrollTop = box.scrollHeight;
+        }
+
+        function sendChatMessage(e) {
+            e.preventDefault();
+            if (!activeChatUser || !currentUser) return;
+            const input = document.getElementById('chatInput');
+            const text = input.value.trim();
+            if (!text) return;
+
+            const threadKey = [currentUser.id, activeChatUser.id].sort().join('_');
+            chatHistory[threadKey] = chatHistory[threadKey] || [];
+            chatHistory[threadKey].push({
+                senderId: currentUser.id,
+                text,
+                createdAt: Date.now()
+            });
+            localStorage.setItem('handbook_chat_history_v1', JSON.stringify(chatHistory));
+            input.value = '';
+            renderChatMessages();
+        }
+
+        // ==================== UTILITIES ====================
+        function timeAgo(ts) {
+            const diff = Math.floor((Date.now() - ts) / 1000);
+            if (diff < 60) return 'Just now';
+            if (diff < 3600) return Math.floor(diff / 60) + 'm';
+            if (diff < 86400) return Math.floor(diff / 3600) + 'h';
+            return Math.floor(diff / 86400) + 'd';
+        }
+
+        function showBoxError(el, msg) {
+            if (!el) return;
+            const textSpan = el.querySelector('#loginErrorText');
+            if (textSpan) {
+                textSpan.textContent = msg;
+            } else {
+                el.textContent = msg;
+            }
+            el.classList.remove('hidden');
+            el.classList.remove('animate-shake');
+            void el.offsetWidth;
+            el.classList.add('animate-shake');
+            showToast(msg);
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            if (!toast) return;
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0');
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => {
+                toast.classList.add('opacity-0');
+            }, 3000);
+        }
+
+        function escapeHTML(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+    </script>
+</body>
+</html>
