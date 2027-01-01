@@ -1218,6 +1218,35 @@
             }
         }
 
+        async function saveUserToDB(userObj) {
+            const idx = users.findIndex(u => u.id === userObj.id);
+            if (idx >= 0) users[idx] = userObj;
+            else users.push(userObj);
+            localStorage.setItem('handbook_real_users_v1', JSON.stringify(users));
+
+            if (supabaseClient) {
+                try {
+                    const { error } = await supabaseClient.from('handbook_users').upsert({
+                        id: userObj.id,
+                        name: userObj.name,
+                        gmail: userObj.gmail,
+                        phone: userObj.phone,
+                        password: userObj.password,
+                        pin: userObj.pin,
+                        dob: userObj.dob,
+                        gender: userObj.gender,
+                        avatar: userObj.avatar,
+                        devices: userObj.devices || [],
+                        data: userObj,
+                        updated_at: new Date().toISOString()
+                    });
+                    if (error) console.warn('Supabase user save warning:', error.message);
+                } catch (err) {
+                    console.warn('Supabase user save fallback to local:', err);
+                }
+            }
+        }
+
         async function savePostToDB(postObj) {
             const idx = posts.findIndex(p => p.id === postObj.id);
             if (idx >= 0) posts[idx] = postObj;
@@ -1579,40 +1608,69 @@
                 return showBoxError(errBox, 'An account with this mobile number already exists. Please log in.');
             }
 
-            const fullName = `${firstName} ${surname}`;
-            const deviceSessionId = 'dev_' + Date.now();
-            localStorage.setItem('handbook_device_session_id', deviceSessionId);
+            const submitBtn = document.querySelector('#signupForm button[type="submit"]');
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Creating Account...';
+            }
 
-            const newUser = {
-                id: 'usr_' + Date.now(),
-                name: fullName,
-                gmail: gmailCheck.cleaned,
-                phone: phoneCheck.normalized,
-                password: password,
-                pin: pin,
-                dob: `${day} ${month} ${year}`,
-                gender: gender,
-                avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(fullName)}&background=0866ff&color=fff&size=256&bold=true`,
-                friends: [],
-                friendRequestsSent: [],
-                friendRequestsReceived: [],
-                devices: [{
-                    id: deviceSessionId,
-                    name: getDeviceLabel(),
-                    location: 'Dhaka, Bangladesh',
-                    time: 'Active now'
-                }],
-                createdAt: Date.now()
-            };
+            try {
+                try {
+                    await syncFromSupabase();
+                } catch (syncErr) {
+                    console.warn('Pre-signup sync warning:', syncErr);
+                }
 
-            await saveUserToDB(newUser);
-            currentUser = newUser;
-            localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+                if (users.some(u => u.gmail === gmailCheck.cleaned)) {
+                    return showBoxError(errBox, 'An account with this Gmail already exists. Please log in.');
+                }
+                if (users.some(u => u.phone === phoneCheck.normalized)) {
+                    return showBoxError(errBox, 'An account with this mobile number already exists. Please log in.');
+                }
 
-            closeSignupModal();
-            document.getElementById('signupForm').reset();
-            checkAuthState();
-            showToast(`Welcome to Handbook, ${firstName}! Account saved.`);
+                const fullName = `${firstName} ${surname}`;
+                const deviceSessionId = 'dev_' + Date.now();
+                localStorage.setItem('handbook_device_session_id', deviceSessionId);
+
+                const newUser = {
+                    id: 'usr_' + Date.now(),
+                    name: fullName,
+                    gmail: gmailCheck.cleaned,
+                    phone: phoneCheck.normalized,
+                    password: password,
+                    pin: pin,
+                    dob: `${day} ${month} ${year}`,
+                    gender: gender,
+                    avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(fullName)}&background=0866ff&color=fff&size=256&bold=true`,
+                    friends: [],
+                    friendRequestsSent: [],
+                    friendRequestsReceived: [],
+                    devices: [{
+                        id: deviceSessionId,
+                        name: getDeviceLabel(),
+                        location: 'Dhaka, Bangladesh',
+                        time: 'Active now'
+                    }],
+                    createdAt: Date.now()
+                };
+
+                await saveUserToDB(newUser);
+                currentUser = newUser;
+                localStorage.setItem('handbook_current_user_v1', JSON.stringify(currentUser));
+
+                closeSignupModal();
+                document.getElementById('signupForm').reset();
+                checkAuthState();
+                showToast(`Welcome to Handbook, ${firstName}! Account saved.`);
+            } catch (signupErr) {
+                console.error('Signup error:', signupErr);
+                showBoxError(errBox, 'Could not create account: ' + (signupErr.message || 'Please try again.'));
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Sign Up';
+                }
+            }
         }
 
         async function handleLoginSubmit(e) {
@@ -2419,17 +2477,6 @@
                     `}
                 </div>
             `;
-        }
-
-        function resetFeed(e) {
-            if (e) e.preventDefault();
-            activeTab = 'home';
-            document.getElementById('searchInput').value = '';
-            renderFeed();
-        }
-
-        function handleSearch(query) {
-            renderFeed(query.trim().toLowerCase());
         }
 
         // ==================== STORIES ====================
