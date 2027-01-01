@@ -1013,12 +1013,6 @@
         </form>
     </div>
 
-    <!-- ==================== SUPABASE CLOUD STATUS BADGE ==================== -->
-    <button onclick="openSupabaseConfigModal()" id="cloudSyncBadge" title="Click to view or configure Supabase Database" class="fixed bottom-3 left-3 z-30 bg-white/95 backdrop-blur border border-gray-200 shadow-md rounded-full px-3 py-1 text-[11px] font-semibold text-gray-700 hover:bg-gray-50 flex items-center gap-1.5 cursor-pointer transition">
-        <span id="cloudSyncDot" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
-        <span id="cloudSyncText">Connecting Supabase...</span>
-    </button>
-
     <!-- ==================== TOAST NOTIFICATION ==================== -->
     <div id="toast" class="fixed bottom-12 left-5 bg-[#242526] text-white px-4 py-2.5 rounded-lg shadow-lg text-sm font-medium opacity-0 pointer-events-none transition-opacity duration-300 z-50">
         Action completed
@@ -1112,8 +1106,8 @@
 
             if (!supabaseUrl || !supabaseKey || !window.supabase) {
                 isSupabaseConnected = false;
-                dot.className = 'w-2 h-2 rounded-full bg-amber-500';
-                text.textContent = 'Local Storage Mode';
+                if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+                if (text) text.textContent = 'Local Storage Mode';
                 return;
             }
 
@@ -1126,13 +1120,13 @@
                 await syncFromSupabase();
                 subscribeToSupabaseRealtime();
                 isSupabaseConnected = true;
-                dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
-                text.textContent = 'Supabase Cloud Connected';
+                if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+                if (text) text.textContent = 'Supabase Cloud Connected';
             } catch (err) {
                 console.warn('Supabase sync notice:', err);
                 isSupabaseConnected = false;
-                dot.className = 'w-2 h-2 rounded-full bg-amber-500';
-                text.textContent = 'Local Backup Active (Run SQL Setup)';
+                if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+                if (text) text.textContent = 'Local Backup Active (Run SQL Setup)';
             }
         }
 
@@ -1152,7 +1146,14 @@
             ]);
 
             if (!usersRes.error && Array.isArray(usersRes.data)) {
-                users = usersRes.data.map(row => row.data || row);
+                const cloudUsers = usersRes.data.map(row => row.data || row).filter(u => u && u.id);
+                const mergedMap = new Map();
+                users.forEach(u => { if (u && u.id) mergedMap.set(u.id, u); });
+                cloudUsers.forEach(u => {
+                    const local = mergedMap.get(u.id);
+                    mergedMap.set(u.id, local && (local.updatedAt || 0) > (u.updatedAt || 0) ? local : u);
+                });
+                users = Array.from(mergedMap.values());
                 localStorage.setItem('handbook_real_users_v1', JSON.stringify(users));
                 if (currentUser) {
                     const updatedMe = users.find(u => u.id === currentUser.id);
@@ -1243,6 +1244,7 @@
         }
 
         async function saveUserToDB(userObj) {
+            userObj.updatedAt = Date.now();
             const idx = users.findIndex(u => u.id === userObj.id);
             if (idx >= 0) users[idx] = userObj;
             else users.push(userObj);
@@ -1250,7 +1252,7 @@
 
             if (supabaseClient) {
                 try {
-                    const { error } = await supabaseClient.from('handbook_users').upsert({
+                    const payload = {
                         id: userObj.id,
                         name: userObj.name,
                         gmail: userObj.gmail,
@@ -1263,8 +1265,19 @@
                         devices: userObj.devices || [],
                         data: userObj,
                         updated_at: new Date().toISOString()
-                    });
-                    if (error) console.warn('Supabase user save warning:', error.message);
+                    };
+                    let { error } = await supabaseClient.from('handbook_users').upsert(payload);
+                    if (error) {
+                        const fallbackRes = await supabaseClient.from('handbook_users').upsert({
+                            id: userObj.id,
+                            data: userObj
+                        });
+                        error = fallbackRes.error;
+                    }
+                    if (error) {
+                        console.warn('Supabase user save warning:', error.message);
+                        showToast('Saved locally; check Supabase handbook_users table.');
+                    }
                 } catch (err) {
                     console.warn('Supabase user save fallback to local:', err);
                 }
@@ -2214,6 +2227,14 @@
             const clearBtn = document.getElementById('clearSearchBtn');
             if (clearBtn) clearBtn.classList.toggle('hidden', !q);
 
+            if (supabaseClient && q) {
+                syncFromSupabase().then(() => {
+                    renderPeopleAndFriendsPanel(q);
+                    renderContacts();
+                    renderFeed(q);
+                }).catch(() => {});
+            }
+
             const peoplePanel = document.getElementById('peopleAndFriendsSection');
             if (q || activeTab === 'friends') {
                 peoplePanel.classList.remove('hidden');
@@ -2405,153 +2426,124 @@
             const panel = document.getElementById('peopleAndFriendsSection');
             if (!panel || !currentUser) return;
 
-            const otherUsers = users.filter(u => u.id !== currentUser.id);
+            const otherUsers = users.filter(u => u && u.id && u.id !== currentUser.id);
             const receivedIds = currentUser.friendRequestsReceived || [];
             const friendIds = currentUser.friends || [];
 
             if (searchQuery) {
-                const matchedPeople = otherUsers.filter(u =>
-                    (u.name || '').toLowerCase().includes(searchQuery) ||
-                    (u.gmail || '').toLowerCase().includes(searchQuery) ||
-                    (u.phone || '').includes(searchQuery)
-                );
+                const qDigits = normalizeBDPhone(searchQuery);
+                const matchedPeople = otherUsers.filter(u => {
+                    const nameMatch = (u.name || '').toLowerCase().includes(searchQuery);
+                    const gmailMatch = (u.gmail || '').toLowerCase().includes(searchQuery);
+                    const phoneRawMatch = (u.phone || '').toLowerCase().includes(searchQuery);
+                    const phoneNormMatch = qDigits.length >= 3 && normalizeBDPhone(u.phone || '').includes(qDigits);
+                    return nameMatch || gmailMatch || phoneRawMatch || phoneNormMatch;
+                });
 
                 panel.innerHTML = `
-                    <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-200/70">
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200/70 p-4">
                         <div class="flex items-center justify-between mb-3">
-                            <h3 class="font-bold text-[16px] text-[#050505]">
-                                <i class="fa-solid fa-magnifying-glass text-[#0866ff] mr-1.5"></i>People matching "${escapeHTML(searchQuery)}" (${matchedPeople.length})
-                            </h3>
-                            <button onclick="resetFeed()" class="text-xs text-[#0866ff] hover:underline font-semibold">Clear Search</button>
+                            <h3 class="font-bold text-[16px] text-[#050505]">People matching "${escapeHTML(searchQuery)}"</h3>
+                            <span class="text-xs font-semibold text-[#65676b]">${matchedPeople.length} found</span>
                         </div>
-                        ${matchedPeople.length === 0 ? `
-                            <p class="text-sm text-[#65676b] py-3 text-center">No registered member found with that name, Gmail, or phone number.</p>
-                        ` : `
-                            <div class="space-y-2.5">
-                                ${matchedPeople.map(m => `
-                                    <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#f8f9fa] border border-gray-200/70">
-                                        <div class="flex items-center gap-3 min-w-0">
-                                            <img src="${m.avatar}" class="w-11 h-11 rounded-full object-cover shrink-0">
-                                            <div class="min-w-0">
-                                                <p class="font-bold text-[14px] text-[#050505] truncate">${escapeHTML(m.name)}</p>
-                                                <p class="text-xs text-[#65676b] truncate">${escapeHTML(m.gmail)}</p>
-                                            </div>
+                        ${matchedPeople.length === 0
+                            ? '<p class="text-sm text-[#65676b] py-3 text-center">No registered members found with that name, Gmail, or phone number.</p>'
+                            : `<div class="space-y-2.5">${matchedPeople.map(u => `
+                                <div class="flex items-center justify-between gap-2 p-2 rounded-lg border border-gray-100 hover:bg-gray-50">
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        <img src="${u.avatar}" class="w-10 h-10 rounded-full object-cover shrink-0">
+                                        <div class="min-w-0">
+                                            <p class="font-semibold text-sm text-[#050505] truncate">${escapeHTML(u.name)}</p>
+                                            <p class="text-xs text-[#65676b] truncate">${escapeHTML(u.gmail || u.phone || '')}</p>
                                         </div>
-                                        <div class="shrink-0">${renderFriendActionButtons(m.id)}</div>
                                     </div>
-                                `).join('')}
-                            </div>
-                        `}
+                                    <div class="shrink-0">${renderFriendActionButtons(u.id)}</div>
+                                </div>
+                            `).join('')}</div>`
+                        }
                     </div>
                 `;
                 return;
             }
 
             const incomingUsers = otherUsers.filter(u => receivedIds.includes(u.id));
-            const myFriendUsers = otherUsers.filter(u => friendIds.includes(u.id));
-            const suggestedUsers = otherUsers.filter(u => !receivedIds.includes(u.id) && !friendIds.includes(u.id));
+            const friendUsers = otherUsers.filter(u => friendIds.includes(u.id));
+            const suggestions = otherUsers.filter(u => !friendIds.includes(u.id) && !receivedIds.includes(u.id));
 
             panel.innerHTML = `
-                <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-200/70">
-                    <h3 class="font-bold text-[17px] text-[#050505] mb-3">
-                        Incoming Friend Requests <span class="text-sm font-semibold text-[#0866ff]">(${incomingUsers.length})</span>
-                    </h3>
-                    ${incomingUsers.length === 0 ? `
-                        <p class="text-xs text-[#65676b] py-2">No pending friend requests right now.</p>
-                    ` : `
-                        <div class="space-y-2.5">
-                            ${incomingUsers.map(m => `
-                                <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-blue-50/50 border border-blue-200">
-                                    <div class="flex items-center gap-3 min-w-0">
-                                        <img src="${m.avatar}" class="w-11 h-11 rounded-full object-cover shrink-0">
-                                        <div class="min-w-0">
-                                            <p class="font-bold text-[14px] text-[#050505] truncate">${escapeHTML(m.name)}</p>
-                                            <p class="text-xs text-[#65676b] truncate">${escapeHTML(m.gmail)}</p>
-                                        </div>
+                <div class="space-y-4">
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200/70 p-4">
+                        <h3 class="font-bold text-[16px] text-[#050505] mb-3">Friend Requests (${incomingUsers.length})</h3>
+                        ${incomingUsers.length === 0
+                            ? '<p class="text-sm text-[#65676b]">No pending friend requests.</p>'
+                            : `<div class="space-y-2.5">${incomingUsers.map(u => `
+                                <div class="flex items-center justify-between gap-2 p-2 rounded-lg border border-gray-100">
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        <img src="${u.avatar}" class="w-10 h-10 rounded-full object-cover shrink-0">
+                                        <p class="font-semibold text-sm text-[#050505] truncate">${escapeHTML(u.name)}</p>
                                     </div>
-                                    <div class="shrink-0">${renderFriendActionButtons(m.id)}</div>
+                                    <div class="shrink-0">${renderFriendActionButtons(u.id)}</div>
                                 </div>
-                            `).join('')}
-                        </div>
-                    `}
-                </div>
-
-                <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-200/70">
-                    <h3 class="font-bold text-[17px] text-[#050505] mb-3">
-                        Your Friends <span class="text-sm font-semibold text-emerald-600">(${myFriendUsers.length})</span>
-                    </h3>
-                    ${myFriendUsers.length === 0 ? `
-                        <p class="text-xs text-[#65676b] py-2">You haven't added any friends yet. Send a friend request below!</p>
-                    ` : `
-                        <div class="space-y-2.5">
-                            ${myFriendUsers.map(m => `
-                                <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#f8f9fa] border border-gray-200/70">
-                                    <div class="flex items-center gap-3 min-w-0">
-                                        <img src="${m.avatar}" class="w-11 h-11 rounded-full object-cover shrink-0">
-                                        <div class="min-w-0">
-                                            <p class="font-bold text-[14px] text-[#050505] truncate">${escapeHTML(m.name)}</p>
-                                            <p class="text-xs text-emerald-700 font-medium truncate">Connected Friend</p>
-                                        </div>
+                            `).join('')}</div>`
+                        }
+                    </div>
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200/70 p-4">
+                        <h3 class="font-bold text-[16px] text-[#050505] mb-3">Your Friends (${friendUsers.length})</h3>
+                        ${friendUsers.length === 0
+                            ? '<p class="text-sm text-[#65676b]">No friends added yet.</p>'
+                            : `<div class="space-y-2.5">${friendUsers.map(u => `
+                                <div class="flex items-center justify-between gap-2 p-2 rounded-lg border border-gray-100">
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        <img src="${u.avatar}" class="w-10 h-10 rounded-full object-cover shrink-0">
+                                        <p class="font-semibold text-sm text-[#050505] truncate">${escapeHTML(u.name)}</p>
                                     </div>
-                                    <div class="shrink-0">${renderFriendActionButtons(m.id)}</div>
+                                    <div class="shrink-0">${renderFriendActionButtons(u.id)}</div>
                                 </div>
-                            `).join('')}
-                        </div>
-                    `}
-                </div>
-
-                <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-200/70">
-                    <h3 class="font-bold text-[17px] text-[#050505] mb-3">
-                        People You May Know <span class="text-sm font-normal text-[#65676b]">(${suggestedUsers.length})</span>
-                    </h3>
-                    ${suggestedUsers.length === 0 ? `
-                        <p class="text-xs text-[#65676b] py-2">No more registered members to show.</p>
-                    ` : `
-                        <div class="space-y-2.5">
-                            ${suggestedUsers.map(m => `
-                                <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#f8f9fa] border border-gray-200/70">
-                                    <div class="flex items-center gap-3 min-w-0">
-                                        <img src="${m.avatar}" class="w-11 h-11 rounded-full object-cover shrink-0">
-                                        <div class="min-w-0">
-                                            <p class="font-bold text-[14px] text-[#050505] truncate">${escapeHTML(m.name)}</p>
-                                            <p class="text-xs text-[#65676b] truncate">${escapeHTML(m.gmail)}</p>
-                                        </div>
+                            `).join('')}</div>`
+                        }
+                    </div>
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200/70 p-4">
+                        <h3 class="font-bold text-[16px] text-[#050505] mb-3">People You May Know (${suggestions.length})</h3>
+                        ${suggestions.length === 0
+                            ? '<p class="text-sm text-[#65676b]">No new suggestions right now.</p>'
+                            : `<div class="space-y-2.5">${suggestions.map(u => `
+                                <div class="flex items-center justify-between gap-2 p-2 rounded-lg border border-gray-100">
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        <img src="${u.avatar}" class="w-10 h-10 rounded-full object-cover shrink-0">
+                                        <p class="font-semibold text-sm text-[#050505] truncate">${escapeHTML(u.name)}</p>
                                     </div>
-                                    <div class="shrink-0">${renderFriendActionButtons(m.id)}</div>
+                                    <div class="shrink-0">${renderFriendActionButtons(u.id)}</div>
                                 </div>
-                            `).join('')}
-                        </div>
-                    `}
+                            `).join('')}</div>`
+                        }
+                    </div>
                 </div>
             `;
         }
 
-        // ==================== STORIES ====================
         function renderStories() {
             const container = document.getElementById('storiesContainer');
             if (!container || !currentUser) return;
 
             const createCard = `
-                <div onclick="openCreateStoryModal()" class="w-28 sm:w-32 h-48 rounded-xl bg-white shadow-xs border border-gray-200 overflow-hidden shrink-0 cursor-pointer group flex flex-col">
-                    <div class="h-32 overflow-hidden relative">
-                        <img src="${currentUser.avatar}" class="w-full h-full object-cover group-hover:scale-105 transition">
-                    </div>
-                    <div class="flex-1 relative flex flex-col items-center justify-end pb-2.5 px-1 bg-white">
-                        <div class="w-9 h-9 rounded-full bg-[#0866ff] border-4 border-white text-white flex items-center justify-center absolute -top-4 shadow-sm">
-                            <i class="fa-solid fa-plus text-sm"></i>
+                <button onclick="openCreateStoryModal()" class="relative w-28 h-44 rounded-xl overflow-hidden shrink-0 bg-white border border-gray-200 shadow-xs flex flex-col group">
+                    <img src="${currentUser.avatar}" class="w-full h-28 object-cover group-hover:scale-105 transition">
+                    <div class="flex-1 bg-white flex flex-col items-center justify-end pb-2.5 px-1 relative">
+                        <div class="w-8 h-8 rounded-full bg-[#0866ff] text-white border-4 border-white flex items-center justify-center -mt-9 mb-1 shadow">
+                            <i class="fa-solid fa-plus text-xs"></i>
                         </div>
-                        <span class="text-xs font-semibold text-[#050505] text-center">Create story</span>
+                        <span class="text-[11px] font-bold text-[#050505]">Create story</span>
                     </div>
-                </div>
+                </button>
             `;
 
-            const storyCards = stories.map((s, idx) => `
-                <div onclick="viewStory(${idx})" class="w-28 sm:w-32 h-48 rounded-xl overflow-hidden shrink-0 relative cursor-pointer group shadow-xs border border-gray-200">
-                    <img src="${s.image}" class="w-full h-full object-cover group-hover:scale-105 transition">
-                    <div class="absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-black/70"></div>
-                    <img src="${s.authorAvatar}" class="w-9 h-9 rounded-full border-3 border-[#0866ff] object-cover absolute top-2.5 left-2.5">
-                    <p class="absolute bottom-2.5 left-2.5 right-2.5 text-white text-xs font-semibold leading-tight line-clamp-2 drop-shadow">${escapeHTML(s.authorName)}</p>
-                </div>
+            const storyCards = stories.map(st => `
+                <button onclick="openStoryViewer('${st.id}')" class="relative w-28 h-44 rounded-xl overflow-hidden shrink-0 bg-gray-900 shadow-xs group">
+                    <img src="${st.image}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
+                    <div class="absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-black/65"></div>
+                    <img src="${st.authorAvatar}" class="w-8 h-8 rounded-full border-2 border-[#0866ff] object-cover absolute top-2.5 left-2.5">
+                    <span class="text-[11px] font-bold text-white absolute bottom-2.5 left-2.5 right-2 text-left truncate drop-shadow">${escapeHTML(st.authorName)}</span>
+                </button>
             `).join('');
 
             container.innerHTML = createCard + storyCards;
@@ -2564,13 +2556,25 @@
             document.getElementById('createStoryModal').classList.add('hidden');
         }
 
+        function handleLocalImageUpload(event, targetInputId) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                const target = document.getElementById(targetInputId);
+                if (target) target.value = reader.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
         async function publishStory(e) {
             e.preventDefault();
+            if (!currentUser) return;
             const image = document.getElementById('storyImageUrlInput').value.trim();
             const caption = document.getElementById('storyCaptionInput').value.trim();
-            if (!image || !currentUser) return;
+            if (!image) return;
 
-            const newStory = {
+            const storyObj = {
                 id: 'sty_' + Date.now(),
                 authorId: currentUser.id,
                 authorName: currentUser.name,
@@ -2580,43 +2584,38 @@
                 createdAt: Date.now()
             };
 
-            await saveStoryToDB(newStory);
+            await saveStoryToDB(storyObj);
+            closeCreateStoryModal();
             document.getElementById('storyImageUrlInput').value = '';
             document.getElementById('storyCaptionInput').value = '';
-            closeCreateStoryModal();
             renderStories();
-            showToast('Story shared!');
+            showToast('Story published!');
         }
 
-        function viewStory(index) {
-            const s = stories[index];
-            if (!s) return;
-            document.getElementById('storyModalAvatar').src = s.authorAvatar;
-            document.getElementById('storyModalName').textContent = s.authorName;
-            document.getElementById('storyModalTime').textContent = timeAgo(s.createdAt);
-            document.getElementById('storyModalImage').src = s.image;
-            const capEl = document.getElementById('storyModalCaption');
-            capEl.textContent = s.caption || '';
-            capEl.classList.toggle('hidden', !s.caption);
-
+        function openStoryViewer(storyId) {
+            const st = stories.find(s => s.id === storyId);
+            if (!st) return;
+            document.getElementById('storyModalAvatar').src = st.authorAvatar;
+            document.getElementById('storyModalName').textContent = st.authorName;
+            document.getElementById('storyModalTime').textContent = timeAgo(st.createdAt);
+            document.getElementById('storyModalImage').src = st.image;
+            const captionEl = document.getElementById('storyModalCaption');
+            captionEl.textContent = st.caption || '';
+            captionEl.classList.toggle('hidden', !st.caption);
             document.getElementById('storyViewerModal').classList.remove('hidden');
+
             const bar = document.getElementById('storyProgressBar');
             bar.style.width = '0%';
-            clearInterval(storyTimer);
-            let pct = 0;
-            storyTimer = setInterval(() => {
-                pct += 2;
-                bar.style.width = pct + '%';
-                if (pct >= 100) closeStoryModal();
-            }, 100);
+            clearTimeout(storyTimer);
+            setTimeout(() => { bar.style.width = '100%'; }, 50);
+            storyTimer = setTimeout(closeStoryModal, 5000);
         }
 
         function closeStoryModal() {
-            clearInterval(storyTimer);
+            clearTimeout(storyTimer);
             document.getElementById('storyViewerModal').classList.add('hidden');
         }
 
-        // ==================== CREATE & RENDER POSTS ====================
         function openCreatePostModal(mode = '') {
             currentFeeling = '';
             document.getElementById('selectedFeelingBadge').textContent = '';
@@ -2627,7 +2626,6 @@
         function closeCreatePostModal() {
             document.getElementById('createPostModal').classList.add('hidden');
         }
-
         function toggleImageInput() {
             document.getElementById('imageInputSection').classList.toggle('hidden');
         }
@@ -2640,17 +2638,6 @@
             document.getElementById('feelingInputSection').classList.add('hidden');
         }
 
-        function handleLocalImageUpload(event, targetInputId) {
-            const file = event.target.files?.[0];
-            if (!file) return;
-            const reader = new FileReader();
-            reader.onload = () => {
-                document.getElementById(targetInputId).value = reader.result;
-                showToast('Photo attached');
-            };
-            reader.readAsDataURL(file);
-        }
-
         async function publishPost() {
             if (!currentUser) return;
             const text = document.getElementById('postTextInput').value.trim();
@@ -2658,11 +2645,10 @@
             const privacy = document.getElementById('postPrivacy').value;
 
             if (!text && !image) {
-                showToast('Write something or add a photo first');
-                return;
+                return showToast('Write something or add a photo before posting.');
             }
 
-            const newPost = {
+            const postObj = {
                 id: 'pst_' + Date.now(),
                 authorId: currentUser.id,
                 authorName: currentUser.name,
@@ -2671,19 +2657,18 @@
                 image,
                 privacy,
                 feeling: currentFeeling,
-                reactions: {},
                 userReactions: {},
                 comments: [],
                 shares: 0,
                 createdAt: Date.now()
             };
 
-            await savePostToDB(newPost);
+            await savePostToDB(postObj);
             document.getElementById('postTextInput').value = '';
             document.getElementById('postImageUrlInput').value = '';
             currentFeeling = '';
             closeCreatePostModal();
-            renderFeed();
+            renderFeed(document.getElementById('searchInput')?.value.trim().toLowerCase() || '');
             showToast('Post published!');
         }
 
@@ -2700,23 +2685,18 @@
                 if (p.privacy === 'Only me' && p.authorId !== currentUser.id) return false;
                 if (p.privacy === 'Friends' && p.authorId !== currentUser.id && !(currentUser.friends || []).includes(p.authorId)) return false;
                 if (searchQuery) {
-                    return (p.text || '').toLowerCase().includes(searchQuery) ||
-                           (p.authorName || '').toLowerCase().includes(searchQuery);
+                    const hay = `${p.authorName || ''} ${p.text || ''} ${p.feeling || ''}`.toLowerCase();
+                    return hay.includes(searchQuery);
                 }
                 return true;
             });
 
             if (filtered.length === 0) {
                 container.innerHTML = `
-                    <div class="bg-white rounded-xl shadow-sm p-8 text-center border border-gray-200/70">
-                        <div class="w-14 h-14 rounded-full bg-blue-50 text-[#0866ff] flex items-center justify-center mx-auto mb-3 text-2xl">
-                            <i class="fa-regular fa-newspaper"></i>
-                        </div>
-                        <h3 class="font-bold text-lg text-[#050505]">No Posts Yet</h3>
-                        <p class="text-sm text-[#65676b] mt-1">Share your first real post with friends on Handbook!</p>
-                        <button onclick="openCreatePostModal()" class="mt-4 bg-[#0866ff] hover:bg-[#0055e5] text-white font-semibold px-5 py-2 rounded-lg text-sm transition">
-                            Create First Post
-                        </button>
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200/70 p-8 text-center">
+                        <i class="fa-regular fa-newspaper text-3xl text-gray-400 mb-2"></i>
+                        <p class="font-semibold text-[#050505]">No posts to show yet</p>
+                        <p class="text-sm text-[#65676b] mt-1">Create a new post or add friends to see updates here.</p>
                     </div>
                 `;
                 return;
@@ -2724,13 +2704,12 @@
 
             container.innerHTML = filtered.map(post => {
                 const userReactions = post.userReactions || {};
-                const myReactionKey = userReactions[currentUser.id];
-                const myReaction = myReactionKey ? REACTIONS[myReactionKey] : null;
-
                 const counts = {};
                 Object.values(userReactions).forEach(rKey => {
                     counts[rKey] = (counts[rKey] || 0) + 1;
                 });
+                const myReactionKey = userReactions[currentUser.id];
+                const myReaction = myReactionKey ? REACTIONS[myReactionKey] : null;
                 const totalReactions = Object.values(counts).reduce((a, b) => a + b, 0);
                 const topIcons = Object.entries(counts)
                     .sort((a, b) => b[1] - a[1])
